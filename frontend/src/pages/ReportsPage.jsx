@@ -46,6 +46,18 @@ export default function ReportsPage() {
     queryFn: async () => (await api.get('/defect-reports')).data
   });
 
+  const { data: vendors = [] } = useQuery({
+    queryKey: ['vendors'],
+    queryFn: async () => (await api.get('/master-data/vendors')).data || [],
+    staleTime: 60000
+  });
+
+  const { data: operators = [] } = useQuery({
+    queryKey: ['operators'],
+    queryFn: async () => (await api.get('/master-data/operators')).data || [],
+    staleTime: 60000
+  });
+
   const debouncedSearch = useDebounce(search, 300);
 
   const filtered = useMemo(() => {
@@ -75,7 +87,7 @@ export default function ReportsPage() {
       const searchStr = searchParts.filter(Boolean).join(' ').toLowerCase();
       const matchSearch = !debouncedSearch || searchStr.includes(debouncedSearch.toLowerCase());
       const matchStatus = !filterStatus || r.status === filterStatus;
-      
+
       let matchDate = true;
       if (startDate || endDate) {
         const createdDate = new Date(r.createdAt);
@@ -140,12 +152,12 @@ export default function ReportsPage() {
     setExportModalOpen(false);
     setTimeout(() => {
       if (format === 'excel') {
-        exportToExcel(filtered, filters, user);
+        exportToExcel(filtered, filters, user, { vendors, operators });
       } else if (format === 'pdf') {
-        exportToPDF(filtered, filters, user);
+        exportToPDF(filtered, filters, user, { vendors, operators });
       }
     }, 200);
-  }, [filtered, filters, user]);
+  }, [filtered, filters, user, vendors, operators]);
 
   const handleNavigateReport = useCallback((id) => {
     navigate(`/reports/${id}`);
@@ -268,14 +280,14 @@ export default function ReportsPage() {
       { header: 'Status', render: (row) => <span className={`badge badge-${STATUS_COLORS[row.status] || 'draft'}`}>{STATUS_LABELS[row.status] || row.status}</span> },
       { header: 'Raised By', render: (row) => row.raisedBy?.name || '—' },
       { header: 'Date', render: (row) => <span style={{ color: 'var(--text-muted)' }}>{new Date(row.createdAt).toLocaleDateString('en-IN')}</span> },
-      { 
-        header: 'Action', 
+      {
+        header: 'Action',
         render: (row) => (
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <button className="btn btn-ghost btn-sm" onClick={() => handleNavigateReport(row.id)}>View</button>
             {isAdmin && (
-              <button 
-                className="btn btn-ghost btn-sm" 
+              <button
+                className="btn btn-ghost btn-sm"
                 onClick={() => navigate(`/reports/edit/${row.id}`)}
                 title="Edit Report"
                 style={{ color: 'var(--primary-light, #818cf8)', padding: '6px 8px' }}
@@ -284,8 +296,8 @@ export default function ReportsPage() {
               </button>
             )}
             {isAdmin && (
-              <button 
-                className="btn btn-ghost btn-sm" 
+              <button
+                className="btn btn-ghost btn-sm"
                 onClick={() => setReportToDelete(row)}
                 title="Delete Quality Report"
                 style={{ color: 'var(--danger, #ef4444)', padding: '6px 8px' }}
@@ -294,7 +306,7 @@ export default function ReportsPage() {
               </button>
             )}
           </div>
-        ) 
+        )
       }
     );
 
@@ -325,27 +337,27 @@ export default function ReportsPage() {
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <label style={{ margin: 0, whiteSpace: 'nowrap', fontSize: 13 }}>From:</label>
-              <input 
-                type="date" 
-                value={startDate} 
-                onChange={e => setStartDate(e.target.value)} 
-                style={{ width: 140, height: 38, padding: '8px 10px' }} 
+              <input
+                type="date"
+                value={startDate}
+                onChange={e => setStartDate(e.target.value)}
+                style={{ width: 140, height: 38, padding: '8px 10px' }}
               />
             </div>
-            
+
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <label style={{ margin: 0, whiteSpace: 'nowrap', fontSize: 13 }}>To:</label>
-              <input 
-                type="date" 
-                value={endDate} 
-                onChange={e => setEndDate(e.target.value)} 
-                style={{ width: 140, height: 38, padding: '8px 10px' }} 
+              <input
+                type="date"
+                value={endDate}
+                onChange={e => setEndDate(e.target.value)}
+                style={{ width: 140, height: 38, padding: '8px 10px' }}
               />
             </div>
-            
+
             {(startDate || endDate) && (
-              <button 
-                className="btn btn-ghost btn-sm" 
+              <button
+                className="btn btn-ghost btn-sm"
                 onClick={() => { setStartDate(''); setEndDate(''); }}
                 style={{ height: 38 }}
               >
@@ -380,7 +392,7 @@ export default function ReportsPage() {
                 <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-main, #fff)' }}>
                   {selectedIds.size} of {filtered.length} report{selectedIds.size > 1 ? 's' : ''} selected
                 </span>
-                <button 
+                <button
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => setSelectedIds(new Set())}
@@ -389,7 +401,7 @@ export default function ReportsPage() {
                   Deselect all
                 </button>
                 {selectedIds.size < filtered.length && (
-                  <button 
+                  <button
                     type="button"
                     className="btn btn-ghost btn-sm"
                     onClick={() => setSelectedIds(new Set(filtered.map(r => r.id)))}
@@ -440,15 +452,15 @@ export default function ReportsPage() {
         maxWidth="540px"
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-            <button 
-              className="btn btn-ghost" 
+            <button
+              className="btn btn-ghost"
               onClick={() => setReportToDelete(null)}
               disabled={isDeleting}
             >
               Cancel
             </button>
-            <button 
-              className="btn btn-danger" 
+            <button
+              className="btn btn-danger"
               onClick={handleConfirmDelete}
               disabled={isDeleting}
               style={{ backgroundColor: 'var(--danger, #ef4444)', color: '#fff' }}
@@ -502,21 +514,21 @@ export default function ReportsPage() {
         maxWidth="540px"
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-            <button 
-              className="btn btn-ghost" 
+            <button
+              className="btn btn-ghost"
               onClick={() => setBulkDeleteOpen(false)}
               disabled={isBulkDeleting}
             >
               Cancel
             </button>
-            <button 
-              className="btn btn-danger" 
+            <button
+              className="btn btn-danger"
               onClick={handleConfirmBulkDelete}
               disabled={isBulkDeleting}
               style={{ backgroundColor: 'var(--danger, #ef4444)', color: '#fff' }}
             >
-              {isBulkDeleting 
-                ? `Deleting (${deleteProgress.current}/${deleteProgress.total})…` 
+              {isBulkDeleting
+                ? `Deleting (${deleteProgress.current}/${deleteProgress.total})…`
                 : `Delete ${selectedIds.size} Report${selectedIds.size > 1 ? 's' : ''} Permanently`
               }
             </button>

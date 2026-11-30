@@ -30,19 +30,44 @@ function buildFilterSummary(filters) {
   return parts.length ? parts.join(', ') : 'None';
 }
 
-function flattenReports(reports) {
+export function resolveResponsibleParty(party) {
+  if (!party) return '—';
+  if (party === 'INLINE_QUALITY') return 'Inline Quality';
+  if (party === 'VENDOR_QUALITY') return 'Vendor Quality';
+  if (party === 'DESIGN_TEAM') return 'Design Team';
+  return party;
+}
+
+export function resolveResponsiblePartyName(report, vendors = [], operators = []) {
+  const party = report?.inspectionDetail?.responsibleParty;
+  const respId = report?.inspectionDetail?.responsibleId;
+  if (!party || !respId) return '—';
+
+  const normalizedId = String(respId).trim().toLowerCase();
+  if (party === 'OPERATOR') {
+    const match = operators.find(
+      o => o.id === respId || o.name?.trim().toLowerCase() === normalizedId
+    );
+    return match?.name?.trim() || String(respId).trim() || '—';
+  }
+  if (party === 'VENDOR') {
+    const match = vendors.find(
+      v => v.id === respId || v.name?.trim().toLowerCase() === normalizedId
+    );
+    return match?.name?.trim() || String(respId).trim() || '—';
+  }
+  return String(respId).trim() || '—';
+}
+
+function flattenReports(reports, vendors = [], operators = []) {
   if (!Array.isArray(reports)) return [];
   return reports.map(r => ({
     'Report No': r.reportNumber || '—',
     'SC / PO Number': `${r.scNo || '—'} / ${r.poNo || '—'}`,
     'Component': r.componentName || '—',
     'Error Type': r.errorTypeName || r.inspectionDetail?.errorType || '—',
-    'Responsible Party': r.inspectionDetail?.responsibleParty ? (
-      r.inspectionDetail.responsibleParty === 'INLINE_QUALITY' ? 'Inline Quality'
-      : r.inspectionDetail.responsibleParty === 'VENDOR_QUALITY' ? 'Vendor Quality'
-      : r.inspectionDetail.responsibleParty === 'DESIGN_TEAM' ? 'Design Team'
-      : r.inspectionDetail.responsibleParty
-    ) : '—',
+    'Responsible Party': resolveResponsibleParty(r.inspectionDetail?.responsibleParty),
+    'Responsible Party Name': resolveResponsiblePartyName(r, vendors, operators),
     'Stage of Failure': r.rejectionFailedStage || r.inspectionDetail?.rejectionFailedStage || r.stageOfFailure || '—',
     'Status': r.status || '—',
     'Total Cost': r.inspectionDetail?.costEstimate || 0,
@@ -63,8 +88,8 @@ function computeSummary(reports) {
   return { total, open, closed, pending, vendorCases, operatorCases, totalCost, avgCost };
 }
 
-export function exportToExcel(reports, filters, user) {
-  const flat = flattenReports(reports);
+export function exportToExcel(reports, filters, user, { vendors = [], operators = [] } = {}) {
+  const flat = flattenReports(reports, vendors, operators);
   const summary = computeSummary(reports);
   const now = new Date();
 

@@ -132,12 +132,12 @@ export default function EnterpriseAnalytics() {
     setExportModalOpen(false);
     setTimeout(() => {
       if (format === 'excel') {
-        exportToExcel(filteredReports, tableFilters, user);
+        exportToExcel(filteredReports, tableFilters, user, { vendors, operators });
       } else if (format === 'pdf') {
-        exportToPDF(filteredReports, tableFilters, user);
+        exportToPDF(filteredReports, tableFilters, user, { vendors, operators });
       }
     }, 200);
-  }, [filteredReports, tableFilters, user]);
+  }, [filteredReports, tableFilters, user, vendors, operators]);
 
   return (
     <>

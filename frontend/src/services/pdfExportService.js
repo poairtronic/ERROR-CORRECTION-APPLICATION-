@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { resolveResponsibleParty, resolveResponsiblePartyName } from './excelExportService';
 
 const COMPANY_NAME = 'Velan Metrology';
 const REPORT_TITLE = 'Velan Quality Hub';
@@ -81,7 +82,7 @@ function addWatermark(doc) {
   doc.restoreGraphicsState();
 }
 
-export function exportToPDF(reports, filters, user) {
+export function exportToPDF(reports, filters, user, { vendors = [], operators = [] } = {}) {
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
@@ -93,7 +94,7 @@ export function exportToPDF(reports, filters, user) {
   const now = new Date();
 
   const tableHeaders = [
-    ['Report No', 'SC / PO Number', 'Component', 'Error Type', 'Responsible', 'Stage of Failure', 'Status', 'Total Cost', 'Date'],
+    ['Report No', 'SC / PO Number', 'Component', 'Error Type', 'Responsible Party', 'Responsible Party Name', 'Stage of Failure', 'Status', 'Total Cost', 'Date'],
   ];
 
   const tableData = safeReports.map(r => [
@@ -101,12 +102,8 @@ export function exportToPDF(reports, filters, user) {
     `${r.scNo || '—'} / ${r.poNo || '—'}`,
     r.componentName || '—',
     r.errorTypeName || r.inspectionDetail?.errorType || '—',
-    r.inspectionDetail?.responsibleParty ? (
-      r.inspectionDetail.responsibleParty === 'INLINE_QUALITY' ? 'Inline Quality'
-      : r.inspectionDetail.responsibleParty === 'VENDOR_QUALITY' ? 'Vendor Quality'
-      : r.inspectionDetail.responsibleParty === 'DESIGN_TEAM' ? 'Design Team'
-      : r.inspectionDetail.responsibleParty
-    ) : '—',
+    resolveResponsibleParty(r.inspectionDetail?.responsibleParty),
+    resolveResponsiblePartyName(r, vendors, operators),
     r.rejectionFailedStage || r.inspectionDetail?.rejectionFailedStage || r.stageOfFailure || '—',
     r.status || '—',
     { content: `₹${Number(r.inspectionDetail?.costEstimate || 0).toLocaleString('en-IN')}`, styles: { halign: 'right' } },
@@ -243,14 +240,15 @@ export function exportToPDF(reports, filters, user) {
     },
     columnStyles: {
       0: { cellWidth: 22 },
-      1: { cellWidth: 26 },
-      2: { cellWidth: 26 },
+      1: { cellWidth: 25 },
+      2: { cellWidth: 25 },
       3: { cellWidth: 22 },
       4: { cellWidth: 18 },
-      5: { cellWidth: 22 },
-      6: { cellWidth: 18 },
-      7: { cellWidth: 18, halign: 'right' },
-      8: { cellWidth: 20, halign: 'center' },
+      5: { cellWidth: 24 },
+      6: { cellWidth: 22 },
+      7: { cellWidth: 18 },
+      8: { cellWidth: 18, halign: 'right' },
+      9: { cellWidth: 20, halign: 'center' },
     },
     margin: { top: 30, bottom: 10, left: MARGIN, right: MARGIN },
     tableWidth: CONTENT_WIDTH,
