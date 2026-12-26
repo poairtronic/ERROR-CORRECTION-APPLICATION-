@@ -1,9 +1,9 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNotifications } from '../../contexts/NotificationContext';
-import { FiHome, FiFileText, FiUsers, FiDatabase, FiBell, FiLogOut, FiPieChart, FiX } from 'react-icons/fi';
+import { FiHome, FiFileText, FiUsers, FiDatabase, FiBell, FiLogOut, FiPieChart, FiX, FiGitBranch } from 'react-icons/fi';
 
-const roleLabels = { ADMIN: 'Administrator', OPERATOR: 'Operator', INSPECTOR: 'Inspector', SENIOR_MANAGER: 'Senior Manager', GENERAL_MANAGER: 'General Manager', STORE_MANAGER: 'Store Manager', ACCOUNTS: 'Accounts' };
+const roleLabels = { ADMIN: 'Administrator', OPERATOR: 'Operator', INSPECTOR: 'Inspector', SENIOR_MANAGER: 'Senior Manager', SENIOR_APPROVER: 'Senior Approver', GENERAL_MANAGER: 'General Manager', STORE_MANAGER: 'Store Manager', ACCOUNTS: 'Accounts' };
 
 export default function Sidebar({ isOpen, onClose }) {
   const { user, logout } = useAuth();
@@ -52,7 +52,7 @@ export default function Sidebar({ isOpen, onClose }) {
           {notifCount > 0 && <span className="notif-badge">{notifCount}</span>}
         </NavLink>
 
-        {['ADMIN', 'GENERAL_MANAGER', 'SENIOR_MANAGER'].includes(role) && (
+        {['ADMIN', 'GENERAL_MANAGER', 'SENIOR_MANAGER', 'SENIOR_APPROVER'].includes(role) && (
           <NavLink to="/analytics" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={handleNavClick}>
             <FiPieChart className="icon" /> Analytics
           </NavLink>
@@ -72,6 +72,9 @@ export default function Sidebar({ isOpen, onClose }) {
             </NavLink>
             <NavLink to="/admin/emails" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={handleNavClick}>
               <FiBell className="icon" /> Email Queue
+            </NavLink>
+            <NavLink to="/admin/workflow" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={handleNavClick}>
+              <FiGitBranch className="icon" /> Workflow Settings
             </NavLink>
           </>
         )}

@@ -20,6 +20,7 @@ import { CreateDefectReportDto } from './dto/create-defect-report.dto';
 import { InspectReportDto } from './dto/inspect-report.dto';
 import { SmReviewDto } from './dto/sm-review.dto';
 import { GmApproveDto } from './dto/gm-approve.dto';
+import { SeniorApproveDto } from './dto/senior-approve.dto';
 import { BulkDeleteDto } from './dto/bulk-delete.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -90,8 +91,19 @@ export class DefectReportsController {
     return this.service.gmApprove(id, dto, user);
   }
 
+  @Patch(':id/senior-approve')
+  @Roles(Role.SENIOR_APPROVER)
+  seniorApprove(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SeniorApproveDto, @CurrentUser() user) {
+    return this.service.seniorApprove(id, dto, user);
+  }
+
+  @Get(':id/senior-approval')
+  getSeniorApproval(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.getSeniorApproval(id);
+  }
+
   @Patch(':id/field')
-  @Roles(Role.SENIOR_MANAGER, Role.GENERAL_MANAGER, Role.ACCOUNTS, Role.ADMIN)
+  @Roles(Role.SENIOR_MANAGER, Role.GENERAL_MANAGER, Role.ACCOUNTS, Role.SENIOR_APPROVER, Role.ADMIN)
   async editField(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { field: string; value: string },
@@ -101,7 +113,7 @@ export class DefectReportsController {
   }
 
   @Patch(':id/fields')
-  @Roles(Role.SENIOR_MANAGER, Role.GENERAL_MANAGER, Role.ACCOUNTS, Role.ADMIN)
+  @Roles(Role.SENIOR_MANAGER, Role.GENERAL_MANAGER, Role.ACCOUNTS, Role.SENIOR_APPROVER, Role.ADMIN)
   async editFields(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { fields: { field: string; value: any }[] },
@@ -111,7 +123,7 @@ export class DefectReportsController {
   }
 
   @Post(':id/images')
-  @Roles(Role.OPERATOR, Role.INSPECTOR, Role.SENIOR_MANAGER, Role.ADMIN)
+  @Roles(Role.OPERATOR, Role.INSPECTOR, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.ADMIN)
   @UseInterceptors(FilesInterceptor('files', 5)) // max 5 files
   async uploadImages(
     @Param('id', ParseUUIDPipe) id: string,
@@ -122,7 +134,7 @@ export class DefectReportsController {
   }
 
   @Delete(':id/images')
-  @Roles(Role.OPERATOR, Role.INSPECTOR, Role.SENIOR_MANAGER, Role.ADMIN)
+  @Roles(Role.OPERATOR, Role.INSPECTOR, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.ADMIN)
   async deleteImage(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('imageUrl') imageUrl: string,

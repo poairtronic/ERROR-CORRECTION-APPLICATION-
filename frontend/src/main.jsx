@@ -23,6 +23,7 @@ const AuditViewerPage = lazy(() => import('./pages/AuditViewerPage'));
 const UnauthorizedPage = lazy(() => import('./pages/UnauthorizedPage'));
 const EnterpriseAnalytics = lazy(() => import('./pages/EnterpriseAnalytics'));
 const EmailMonitoringDashboard = lazy(() => import('./pages/dashboards/EmailMonitoringDashboard'));
+const WorkflowSettingsPage = lazy(() => import('./pages/WorkflowSettingsPage'));
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -67,13 +68,18 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                   </RoleGuard>
                 } />
                 <Route path="/audit" element={
-                  <RoleGuard allowedRoles={['ADMIN', 'GENERAL_MANAGER', 'SENIOR_MANAGER']}>
+                  <RoleGuard allowedRoles={['ADMIN', 'GENERAL_MANAGER', 'SENIOR_MANAGER', 'SENIOR_APPROVER']}>
                     <AuditViewerPage />
                   </RoleGuard>
                 } />
                 <Route path="/admin/emails" element={
                   <RoleGuard allowedRoles={['ADMIN']}>
                     <EmailMonitoringDashboard />
+                  </RoleGuard>
+                } />
+                <Route path="/admin/workflow" element={
+                  <RoleGuard allowedRoles={['ADMIN']}>
+                    <WorkflowSettingsPage />
                   </RoleGuard>
                 } />
               </Route>

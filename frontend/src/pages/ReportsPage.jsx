@@ -12,7 +12,7 @@ import { exportToExcel } from '../services/excelExportService';
 import { exportToPDF } from '../services/pdfExportService';
 import { toast } from 'react-hot-toast';
 
-import { STATUS_COLORS, STATUS_LABELS } from '../utils/constants';
+import { STATUS_COLORS, STATUS_LABELS, FLOW_LABELS } from '../utils/constants';
 
 export default function ReportsPage() {
   const navigate = useNavigate();
@@ -21,6 +21,7 @@ export default function ReportsPage() {
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [filterStatus, setFilterStatus] = useState('');
+  const [filterFlowType, setFilterFlowType] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [exportModalOpen, setExportModalOpen] = useState(false);
@@ -58,6 +59,12 @@ export default function ReportsPage() {
     staleTime: 60000
   });
 
+  const { data: appSettings } = useQuery({
+    queryKey: ['app-settings'],
+    queryFn: async () => (await api.get('/app-settings')).data,
+    staleTime: 60000
+  });
+
   const debouncedSearch = useDebounce(search, 300);
 
   const filtered = useMemo(() => {
@@ -72,6 +79,7 @@ export default function ReportsPage() {
         r.defectDescription,
         r.status,
         STATUS_LABELS[r.status],
+        r.flowType,
         r.raisedBy?.name,
         r.raisedBy?.username,
         r.inspectionDetail?.dcNumber,
@@ -87,6 +95,7 @@ export default function ReportsPage() {
       const searchStr = searchParts.filter(Boolean).join(' ').toLowerCase();
       const matchSearch = !debouncedSearch || searchStr.includes(debouncedSearch.toLowerCase());
       const matchStatus = !filterStatus || r.status === filterStatus;
+      const matchFlowType = !filterFlowType || (r.flowType || 'TYPE_1') === filterFlowType;
 
       let matchDate = true;
       if (startDate || endDate) {
@@ -103,9 +112,9 @@ export default function ReportsPage() {
         }
       }
 
-      return matchSearch && matchStatus && matchDate;
+      return matchSearch && matchStatus && matchFlowType && matchDate;
     });
-  }, [reports, debouncedSearch, filterStatus, startDate, endDate]);
+  }, [reports, debouncedSearch, filterStatus, filterFlowType, startDate, endDate]);
 
   const filters = useMemo(() => ({
     search: debouncedSearch,
@@ -148,7 +157,7 @@ export default function ReportsPage() {
     });
   }, []);
 
-  const handleExport = useCallback(({ format, options }) => {
+  const handleExport = useCallback(({ format }) => {
     setExportModalOpen(false);
     setTimeout(() => {
       if (format === 'excel') {
@@ -277,6 +286,7 @@ export default function ReportsPage() {
       { header: 'Description', render: (row) => <div style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.defectDescription}</div> },
       { header: 'Component', accessor: 'componentName' },
       { header: 'Error Type', accessor: 'errorTypeName' },
+      { header: 'Flow', render: (row) => <span className={`badge ${row.flowType === 'TYPE_2' ? 'badge-senior-approver' : 'badge-draft'}`} style={{ fontSize: 10 }}>{FLOW_LABELS[row.flowType || 'TYPE_1'] || row.flowType || 'Type 1'}</span> },
       { header: 'Status', render: (row) => <span className={`badge badge-${STATUS_COLORS[row.status] || 'draft'}`}>{STATUS_LABELS[row.status] || row.status}</span> },
       { header: 'Raised By', render: (row) => row.raisedBy?.name || '—' },
       { header: 'Date', render: (row) => <span style={{ color: 'var(--text-muted)' }}>{new Date(row.createdAt).toLocaleDateString('en-IN')}</span> },
@@ -320,7 +330,8 @@ export default function ReportsPage() {
           <h1>Defect Reports</h1>
           <p>{filtered.length} reports</p>
         </div>
-        {['OPERATOR', 'INSPECTOR', 'SENIOR_MANAGER', 'ADMIN'].includes(user?.role?.toUpperCase()) && (
+        {['OPERATOR', 'INSPECTOR', 'SENIOR_MANAGER', 'ADMIN'].includes(user?.role?.toUpperCase()) &&
+          !(user?.role?.toUpperCase() === 'SENIOR_MANAGER' && appSettings?.activeFlowType === 'TYPE_2') && (
           <button className="btn btn-primary" onClick={() => navigate('/reports/new')}>
             <FiPlus /> New Report
           </button>
@@ -364,6 +375,12 @@ export default function ReportsPage() {
                 Clear
               </button>
             )}
+
+            <select value={filterFlowType} onChange={e => setFilterFlowType(e.target.value)} style={{ width: 130 }}>
+              <option value="">All Flows</option>
+              <option value="TYPE_1">Type 1</option>
+              <option value="TYPE_2">Type 2</option>
+            </select>
 
             <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={{ width: 180 }}>
               <option value="">All Statuses</option>

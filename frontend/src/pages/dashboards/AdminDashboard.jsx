@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../services/apiClient';
 import { useAuth } from '../../contexts/AuthContext';
-import { FiUsers, FiDatabase, FiSettings } from 'react-icons/fi';
+import { FiUsers, FiDatabase, FiSettings, FiGitBranch } from 'react-icons/fi';
 import { ROLES } from '../../utils/constants';
 
 export default function AdminDashboard() {
@@ -62,6 +62,10 @@ export default function AdminDashboard() {
           <div className="card" style={{ cursor: 'pointer' }} onClick={() => navigate('/admin/emails')}>
             <div className="card-title"><FiSettings /> System Settings</div>
             <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>Configure application settings and email notifications.</p>
+          </div>
+          <div className="card" style={{ cursor: 'pointer' }} onClick={() => navigate('/admin/workflow')}>
+            <div className="card-title"><FiGitBranch /> Workflow Settings</div>
+            <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>Switch active approval flow (Type 1 / Type 2) for new reports.</p>
           </div>
         </div>
       </div>

@@ -22,6 +22,7 @@ const WorkflowAnalyticsWidget = memo(({ kpis, delay = 0 }) => {
     { name: 'Inspection', value: kpis?.pendingInspect || 0, fill: '#3b82f6' },
     { name: 'Accounts Verification', value: kpis?.pendingAccounts || 0, fill: '#ec4899' },
     { name: 'SM Review', value: kpis?.pendingSm || 0, fill: '#8b5cf6' },
+    { name: 'Senior Approval', value: kpis?.pendingSeniorApproval || 0, fill: '#f472b6' },
     { name: 'GM Approval', value: kpis?.pendingGm || 0, fill: '#f59e0b' },
     { name: 'Store Issue', value: kpis?.pendingStore || 0, fill: '#10b981' },
   ];

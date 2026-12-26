@@ -138,6 +138,9 @@ export class NotificationListener {
         case ReportStatus.PENDING_SM_REVIEW:
           await this.statusHandler.handlePendingSmReview(report, event, frontendUrl, buildEmailSummary);
           break;
+        case ReportStatus.PENDING_SENIOR_APPROVAL:
+          await this.statusHandler.handlePendingSeniorApproval(report, event, frontendUrl, buildEmailSummary);
+          break;
         case ReportStatus.PENDING_GM_APPROVAL:
           await this.statusHandler.handlePendingGmApproval(report, event, frontendUrl, buildEmailSummary);
           break;

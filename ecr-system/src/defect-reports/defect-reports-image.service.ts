@@ -1,4 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ReportStatus, FlowType } from '../common/enums/report-status.enum';
+import { Role } from '../common/enums/role.enum';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DefectReport } from './defect-report.entity';
@@ -24,6 +26,12 @@ export class DefectReportsImageService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!report) throw new NotFoundException('Defect report not found');
+
+      if (actor.role === Role.SENIOR_APPROVER) {
+        if (report.flowType !== FlowType.TYPE_2 || report.status !== ReportStatus.PENDING_SENIOR_APPROVAL) {
+          throw new ForbiddenException('Senior Approver can only modify images on TYPE_2 reports pending senior approval');
+        }
+      }
       
       const urls = await this.imageUploadService.uploadMultipleImages(files);
       
@@ -63,6 +71,12 @@ export class DefectReportsImageService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!report) throw new NotFoundException('Defect report not found');
+
+      if (actor.role === Role.SENIOR_APPROVER) {
+        if (report.flowType !== FlowType.TYPE_2 || report.status !== ReportStatus.PENDING_SENIOR_APPROVAL) {
+          throw new ForbiddenException('Senior Approver can only modify images on TYPE_2 reports pending senior approval');
+        }
+      }
       
       if (!report.images || !report.images.includes(imageUrl)) {
         throw new BadRequestException('Image not found in report');

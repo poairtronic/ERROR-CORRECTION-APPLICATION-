@@ -11,55 +11,55 @@ export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
 
   @Get('kpis')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.ACCOUNTS)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.ACCOUNTS)
   getExecutiveKpis() {
     return this.analyticsService.getExecutiveKpis();
   }
 
   @Get('trends')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.ACCOUNTS)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.ACCOUNTS)
   getTrends() {
     return this.analyticsService.getTrends();
   }
 
   @Get('root-causes')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER)
   getRootCauses() {
     return this.analyticsService.getRootCauses();
   }
 
   @Get('insights')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER)
   getRuleBasedInsights() {
     return this.analyticsService.getRuleBasedInsights();
   }
 
   @Get('vendor-intelligence')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.INSPECTOR)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.INSPECTOR)
   getVendorIntelligence() {
     return this.analyticsService.getVendorIntelligence();
   }
 
   @Get('operator-intelligence')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER)
   getOperatorIntelligence() {
     return this.analyticsService.getOperatorIntelligence();
   }
 
   @Get('material-intelligence')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.INSPECTOR, Role.ACCOUNTS)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.INSPECTOR, Role.ACCOUNTS)
   getMaterialIntelligence() {
     return this.analyticsService.getMaterialIntelligence();
   }
 
   @Get('machine-intelligence')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.INSPECTOR)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.INSPECTOR)
   getMachineIntelligence() {
     return this.analyticsService.getMachineIntelligence();
   }
 
   @Get('sla')
-  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER)
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER)
   getSlaMetrics() {
     return this.analyticsService.getSlaMetrics();
   }}

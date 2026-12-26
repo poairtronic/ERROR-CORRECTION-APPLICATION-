@@ -30,6 +30,8 @@ import { EmailMonitoringModule } from './email-monitoring/email-monitoring.modul
 import { InternalModule } from './internal/internal.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
+import { AppSettingsModule } from './app-settings/app-settings.module';
+import { SeniorApprovalModule } from './senior-approval/senior-approval.module';
 
 @Module({
   imports: [
@@ -99,6 +101,7 @@ import { AuditLogModule } from './audit-log/audit-log.module';
           autoLoadEntities: true,
           synchronize: !isProduction,
           migrationsRun: true,
+          migrationsTransactionMode: 'each',
           migrations: [join(__dirname, 'migrations', '*{.ts,.js}')],
           logger: new TypeOrmStructuredLogger(monitoringService, performanceService),
           logging: isProduction ? ['error', 'schema', 'migration'] : ['query', 'error', 'schema', 'migration'],
@@ -129,6 +132,8 @@ import { AuditLogModule } from './audit-log/audit-log.module';
     InternalModule,
     AttachmentsModule,
     AuditLogModule,
+    AppSettingsModule,
+    SeniorApprovalModule,
   ],
   providers: [
     {

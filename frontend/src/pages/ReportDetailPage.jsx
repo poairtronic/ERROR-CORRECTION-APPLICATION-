@@ -8,7 +8,7 @@ import { FiArrowLeft, FiCheckCircle, FiXCircle, FiPrinter, FiEdit2, FiSave, FiX 
 import Dialog from '../components/ui/Dialog';
 import ReportAttachments from '../components/ReportAttachments';
 
-import { STATUS_COLORS, STATUS_LABELS, PROCESS_TEMPLATES, getActiveStages, sumStageCosts } from '../utils/constants';
+import { STATUS_COLORS, STATUS_LABELS, FLOW_LABELS, PROCESS_TEMPLATES, getActiveStages, sumStageCosts } from '../utils/constants';
 
 function ActionModal({ title, onClose, onConfirm, actionLabel, variant = 'success', children, loading = false, onSaveDraft, saveDraftLabel = 'Save as Draft' }) {
   return (
@@ -122,6 +122,11 @@ export default function ReportDetailPage() {
     lossAmount: '', decisionNote: '', biasedFlag: false, forwardToGm: 'true'
   });
 
+  const [seniorData, setSeniorData] = useState({
+    loopholeNote: '', costEstimate: '', timeEstimateHours: '',
+    lossAmount: '', decisionNote: '', biasedFlag: false, remarks: '', approved: 'true'
+  });
+
   const [accountsData, setAccountsData] = useState({
     materialCost: '',
     labourCost: '',
@@ -185,22 +190,29 @@ export default function ReportDetailPage() {
       });
       costsSaved = true;
 
-      // 2. Submit to SM directly with NO alert popup
+      // 2. Submit to SM (Type 1) or Senior Approver (Type 2) directly with NO alert popup
+      const isType2Report = report?.flowType === 'TYPE_2';
+      const nextStatus = isType2Report ? 'PENDING_SENIOR_APPROVAL' : 'PENDING_SM_REVIEW';
       await api.patch(`/defect-reports/${id}/status`, { 
-        status: 'PENDING_SM_REVIEW', 
+        status: nextStatus, 
         note: accountsData.costRemarks || 'Financial verification completed' 
       });
 
-      toast.success('Report verified and submitted to Senior Manager successfully');
+      toast.success(
+        isType2Report
+          ? 'Report verified and submitted to Senior Approver successfully'
+          : 'Report verified and submitted to Senior Manager successfully'
+      );
       setModal(null);
       queryClient.invalidateQueries({ queryKey: ['report', id] });
     } catch (err) {
+      const nextLabel = report?.flowType === 'TYPE_2' ? 'Senior Approver' : 'Senior Manager';
       if (costsSaved) {
         queryClient.invalidateQueries({ queryKey: ['report', id] });
         toast.error(
           err.response?.data?.message 
             ? `Costs saved, but status update failed: ${err.response.data.message}. Please retry.` 
-            : 'Costs saved, but failed to submit report to Senior Manager. Please retry.'
+            : `Costs saved, but failed to submit report to ${nextLabel}. Please retry.`
         );
       } else {
         toast.error(err.response?.data?.message || 'Failed to verify and submit report');
@@ -257,10 +269,13 @@ export default function ReportDetailPage() {
       if (modal === 'accounts-review' && report.status !== 'PENDING_ACCOUNTS_REVIEW' && report.status !== 'ACCOUNTS_DRAFT') {
         setModal(null);
       }
-      if (modal === 'sm-review' && report.status !== 'PENDING_SM_REVIEW') {
+      if (modal === 'sm-review' && (report.status !== 'PENDING_SM_REVIEW' || report.flowType === 'TYPE_2')) {
         setModal(null);
       }
-      if ((modal === 'gm-approve' || modal === 'gm-reject') && report.status !== 'PENDING_GM_APPROVAL') {
+      if ((modal === 'senior-approve' || modal === 'senior-reject') && (report.status !== 'PENDING_SENIOR_APPROVAL' || report.flowType !== 'TYPE_2')) {
+        setModal(null);
+      }
+      if ((modal === 'gm-approve' || modal === 'gm-reject') && (report.status !== 'PENDING_GM_APPROVAL' || report.flowType === 'TYPE_2')) {
         setModal(null);
       }
       if (modal === 'issue-components' && (report.status !== 'APPROVED' || report.componentsIssued)) {
@@ -435,6 +450,21 @@ export default function ReportDetailPage() {
     setModal('sm-review');
   };
 
+  const openSeniorApprovalModal = (approvedValue) => {
+    setSeniorData({
+      loopholeNote: report.seniorApproval?.loopholeNote || '',
+      costEstimate: report.inspectionDetail?.costEstimate ?? '',
+      timeEstimateHours: report.inspectionDetail?.timeEstimateHours ?? '',
+      lossAmount: report.inspectionDetail?.lossAmount ?? '',
+      decisionNote: report.seniorApproval?.decisionNote || '',
+      biasedFlag: report.seniorApproval?.biasedFlag || false,
+      remarks: report.seniorApproval?.remarks || '',
+      approved: approvedValue ? 'true' : 'false',
+      rejectionStageCosts: report.rejectionStageCosts || report.inspectionDetail?.rejectionStageCosts || {}
+    });
+    setModal(approvedValue ? 'senior-approve' : 'senior-reject');
+  };
+
   const doAction = (endpoint, body) => {
     actionMutation.mutate({ endpoint, body });
   };
@@ -575,8 +605,24 @@ export default function ReportDetailPage() {
   };
 
   const canEdit = (fieldKey) => {
-    if (!fieldKey) return false;
+    if (!fieldKey || fieldKey === 'flowType') return false;
+    const isType2Report = report?.flowType === 'TYPE_2';
     if (role === 'ADMIN') return true;
+    if (role === 'SENIOR_APPROVER' && isType2Report && status === 'PENDING_SENIOR_APPROVAL') {
+      const seniorApproverAllowed = [
+        'scNo', 'poNo', 'scOrPoNo', 'productId', 'componentName', 'errorTypeName',
+        'partNumber', 'batchNumber', 'quantity', 'stageOfFailure', 'defectDescription',
+        'reworkDescription', 'inspectionType', 'rejectionProcessTemplate',
+        'rejectionFailedStage', 'rejectionStageCosts', 'rejectionDescription',
+        'errorType', 'rootCause', 'responsibleParty', 'responsibleId', 'decision',
+        'alternativeNote', 'costEstimate', 'materialCost', 'labourCost', 'otherCost',
+        'costRemarks', 'timeEstimateHours', 'lossAmount', 'dcNumber',
+      ];
+      return seniorApproverAllowed.includes(fieldKey);
+    }
+    if (isType2Report && (role === 'GENERAL_MANAGER' || role === 'SENIOR_MANAGER')) {
+      return false;
+    }
     if (role === 'GENERAL_MANAGER' && status === 'PENDING_GM_APPROVAL') {
       const gmAllowed = ['costEstimate', 'stageOfFailure', 'rejectionStageCosts', 'lossAmount', 'componentName', 'errorTypeName'];
       return gmAllowed.includes(fieldKey);
@@ -600,6 +646,7 @@ export default function ReportDetailPage() {
   if (!report) return <div className="page-content"><div className="empty-state"><div className="icon">❌</div><p>Report not found.</p></div></div>;
 
   const status = report.status;
+  const isType2 = report.flowType === 'TYPE_2';
 
   return (
     <>
@@ -610,6 +657,9 @@ export default function ReportDetailPage() {
           </button>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             Report <span className={`badge badge-${STATUS_COLORS[status] || 'draft'}`}>{STATUS_LABELS[status] || status}</span>
+            <span className={`badge ${isType2 ? 'badge-senior-approver' : 'badge-draft'}`} style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.5px' }}>
+              {FLOW_LABELS[report.flowType || 'TYPE_1'] || report.flowType || 'Type 1'}
+            </span>
             {report.componentsIssued && <span className="badge badge-success">Components Issued</span>}
             {report.inspectionType && (
               <span className="badge" style={{
@@ -621,7 +671,12 @@ export default function ReportDetailPage() {
                 {report.inspectionType === 'REWORK' ? '🟢' : '🔴'} {report.inspectionType}
               </span>
             )}
-            {report.smReview?.biasedFlag && (
+            {!isType2 && report.smReview?.biasedFlag && (
+              <span className="badge badge-danger" style={{ background: '#ef4444', color: '#ffffff' }}>
+                ⚠️ BIASED / CONFLICT OF INTEREST
+              </span>
+            )}
+            {isType2 && report.seniorApproval?.biasedFlag && (
               <span className="badge badge-danger" style={{ background: '#ef4444', color: '#ffffff' }}>
                 ⚠️ BIASED / CONFLICT OF INTEREST
               </span>
@@ -631,7 +686,7 @@ export default function ReportDetailPage() {
         </div>
         <div className="flex gap-8">
           <button className="btn btn-ghost" onClick={() => window.print()}><FiPrinter /> Print</button>
-          {(role === 'ADMIN' || (status === 'DRAFT' && (report.raisedById === user?.id || role === 'INSPECTOR' || role === 'SENIOR_MANAGER'))) && (
+          {(role === 'ADMIN' || (status === 'DRAFT' && (report.raisedById === user?.id || role === 'INSPECTOR' || (!isType2 && role === 'SENIOR_MANAGER')))) && (
             <button className="btn btn-primary" onClick={() => navigate(`/reports/edit/${report.id}`)}>
               <FiEdit2 /> {role === 'ADMIN' && status !== 'DRAFT' ? 'Edit Report' : 'Edit Draft'}
             </button>
@@ -642,20 +697,26 @@ export default function ReportDetailPage() {
           {role === 'INSPECTOR' && (status === 'PENDING_INSPECTION' || status === 'INSPECTOR_DRAFT') && inspectionMode && (
             <button className="btn btn-success" onClick={() => setModal('inspect')}><FiCheckCircle /> {status === 'INSPECTOR_DRAFT' ? 'Resume/Submit Inspection' : `Submit ${inspectionMode} Inspection`}</button>
           )}
-          {role === 'SENIOR_MANAGER' && status === 'PENDING_SM_REVIEW' && (
+          {!isType2 && role === 'SENIOR_MANAGER' && status === 'PENDING_SM_REVIEW' && (
             <button className="btn btn-success" onClick={openSmReviewModal}><FiCheckCircle /> SM Review</button>
           )}
-          {role === 'GENERAL_MANAGER' && status === 'PENDING_GM_APPROVAL' && (
+          {!isType2 && role === 'GENERAL_MANAGER' && status === 'PENDING_GM_APPROVAL' && (
             <>
               <button className="btn btn-success" onClick={() => setModal('gm-approve')}><FiCheckCircle /> Approve</button>
               <button className="btn btn-danger" onClick={() => setModal('gm-reject')}><FiXCircle /> Reject</button>
+            </>
+          )}
+          {isType2 && role === 'SENIOR_APPROVER' && status === 'PENDING_SENIOR_APPROVAL' && (
+            <>
+              <button className="btn btn-success" onClick={() => openSeniorApprovalModal(true)}><FiCheckCircle /> Approve</button>
+              <button className="btn btn-danger" onClick={() => openSeniorApprovalModal(false)}><FiXCircle /> Reject</button>
             </>
           )}
           {role === 'STORE_MANAGER' && status === 'APPROVED' && !report.componentsIssued && (
             <button className="btn btn-success" onClick={() => setModal('issue-components')}><FiCheckCircle /> Issue Components</button>
           )}
           {role === 'ACCOUNTS' && (status === 'PENDING_ACCOUNTS_REVIEW' || status === 'ACCOUNTS_DRAFT') && (
-            <button className="btn btn-success" onClick={openAccountsReviewModal}><FiCheckCircle /> Verify & Submit to SM</button>
+            <button className="btn btn-success" onClick={openAccountsReviewModal}><FiCheckCircle /> {isType2 ? 'Verify & Submit to Senior Approver' : 'Verify & Submit to SM'}</button>
           )}
         </div>
       </div>
@@ -756,12 +817,13 @@ export default function ReportDetailPage() {
                 ['Responsible Party', report.inspectionDetail?.responsibleParty ? (
                   report.inspectionDetail.responsibleParty === 'INLINE_QUALITY' ? 'Inline Quality'
                   : report.inspectionDetail.responsibleParty === 'VENDOR_QUALITY' ? 'Vendor Quality'
+                  : report.inspectionDetail.responsibleParty === 'DESIGN_TEAM' ? 'Design Team'
                   : report.inspectionDetail.responsibleParty
                 ) : '—', 'responsibleParty'],
                 ['Operator / Vendor / Customer / Material / Quality Details', report.inspectionDetail?.responsibleId ? (
                   report.inspectionDetail.responsibleParty === 'OPERATOR' 
                     ? (operators.find(o => o.id === report.inspectionDetail.responsibleId)?.name || report.inspectionDetail.responsibleId)
-                    : (['CUSTOMER', 'MATERIAL', 'INLINE_QUALITY', 'VENDOR_QUALITY'].includes(report.inspectionDetail.responsibleParty))
+                    : (['CUSTOMER', 'MATERIAL', 'INLINE_QUALITY', 'VENDOR_QUALITY', 'DESIGN_TEAM'].includes(report.inspectionDetail.responsibleParty))
                       ? report.inspectionDetail.responsibleId
                       : (vendors.find(v => v.id === report.inspectionDetail.responsibleId)?.name || report.inspectionDetail.responsibleId)
                 ) : '—', 'responsibleId'],
@@ -783,11 +845,15 @@ export default function ReportDetailPage() {
                 ['Issue Remarks', report.issueRemarks || '—', undefined]
               ] : []).concat(status === 'APPROVED' || report.accountsDescription ? [
                 ['Accounts Description', report.accountsDescription || '—', 'accountsDescription']
-              ] : []).concat(report.smReview?.biasedFlag ? [
+              ] : []).concat(!isType2 && report.smReview?.biasedFlag ? [
                 ['Biased / Conflict of Interest', <span key="biased-yes" style={{ color: 'var(--danger)', fontWeight: 'bold' }}>⚠️ Yes (Flagged)</span>, undefined]
-              ] : []).concat(report.gmApproval ? [
+              ] : []).concat(isType2 && report.seniorApproval?.biasedFlag ? [
+                ['Biased / Conflict of Interest', <span key="sa-biased-yes" style={{ color: 'var(--danger)', fontWeight: 'bold' }}>⚠️ Yes (Flagged)</span>, undefined]
+              ] : []).concat(isType2 && report.seniorApproval ? [
+                ['Senior Approver Remarks', report.seniorApproval.remarks || report.seniorApproval.decisionNote || '—', undefined]
+              ] : []).concat(!isType2 && report.gmApproval ? [
                 ['GM Remarks', report.gmApproval.remarks || '—', undefined]
-              ] : []).concat(report.gmApproval?.messageToSm ? [
+              ] : []).concat(!isType2 && report.gmApproval?.messageToSm ? [
                 ['GM Message to SM (Private)', report.gmApproval.messageToSm, undefined]
               ] : []).map(([label, value, fieldKey]) => (
                 <div key={label} className="detail-field-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
@@ -803,15 +869,15 @@ export default function ReportDetailPage() {
                               const failedStage = report.rejectionFailedStage || report.inspectionDetail?.rejectionFailedStage || report.stageOfFailure;
                               const stages = PROCESS_TEMPLATES[template] || [];
                               const idx = stages.indexOf(failedStage);
-                              const activeStages = (template === 'OTHERS' || template === 'Others')
-                                ? (Object.keys(currentCosts).length > 0 ? Object.keys(currentCosts) : [failedStage || 'Others'])
-                                : (idx !== -1 ? stages.slice(0, idx + 1) : []);
                               let currentCosts = {};
                               try {
                                 currentCosts = JSON.parse(editValue || '{}');
                               } catch (e) {
                                 console.warn('Failed to parse editValue:', e);
                               }
+                              const activeStages = (template === 'OTHERS' || template === 'Others')
+                                ? (Object.keys(currentCosts).length > 0 ? Object.keys(currentCosts) : [failedStage || 'Others'])
+                                : (idx !== -1 ? stages.slice(0, idx + 1) : []);
                               
                               return (
                                 <>
@@ -925,6 +991,8 @@ export default function ReportDetailPage() {
                         ? report.inspectionDetail?.otherCost
                         : fieldKey === 'costRemarks'
                         ? report.inspectionDetail?.costRemarks
+                        : fieldKey === 'responsibleId'
+                        ? report.inspectionDetail?.responsibleId
                         : fieldKey === 'rejectionStageCosts'
                         ? JSON.stringify(report.rejectionStageCosts || report.inspectionDetail?.rejectionStageCosts || {})
                         : value === '—' ? '' : value;
@@ -965,29 +1033,43 @@ export default function ReportDetailPage() {
               });
             }
 
-            // 3. Senior Manager decision note
-            if (report.smReview) {
-              const loophole = report.smReview.loopholeNote ? `\nLoophole Identified: ${report.smReview.loopholeNote}` : '';
-              commentsTimeline.push({
-                role: 'Senior Manager',
-                title: '3. Senior Manager Decision Remarks',
-                content: `${report.smReview.decisionNote || (report.smReview.forwardedToGm ? 'Forwarded to GM' : 'Rejected')}${loophole}`,
-                date: report.smReview.reviewedAt,
-              });
-            }
-
-            // 4. General Manager approval remarks
-            if (report.gmApproval) {
-              let content = report.gmApproval.remarks || (report.gmApproval.approved ? 'Approved' : 'Rejected');
-              if (report.gmApproval.messageToSm) {
-                content += `\n\n[PRIVATE] Message to Senior Manager: ${report.gmApproval.messageToSm}`;
+            // 3 & 4. Flow-specific approval comments
+            if (isType2) {
+              if (report.seniorApproval) {
+                const loophole = report.seniorApproval.loopholeNote ? `\nLoophole Identified: ${report.seniorApproval.loopholeNote}` : '';
+                const extraRemarks = report.seniorApproval.remarks ? `\nRemarks: ${report.seniorApproval.remarks}` : '';
+                commentsTimeline.push({
+                  role: 'Senior Approver',
+                  title: '3. Senior Approver Decision Remarks',
+                  content: `${report.seniorApproval.decisionNote || (report.seniorApproval.approved ? 'Approved' : 'Rejected')}${loophole}${extraRemarks}`,
+                  date: report.seniorApproval.approvedAt,
+                });
               }
-              commentsTimeline.push({
-                role: 'General Manager',
-                title: '4. General Manager Decision Remarks',
-                content,
-                date: report.gmApproval.approvedAt,
-              });
+            } else {
+              // 3. Senior Manager decision note
+              if (report.smReview) {
+                const loophole = report.smReview.loopholeNote ? `\nLoophole Identified: ${report.smReview.loopholeNote}` : '';
+                commentsTimeline.push({
+                  role: 'Senior Manager',
+                  title: '3. Senior Manager Decision Remarks',
+                  content: `${report.smReview.decisionNote || (report.smReview.forwardedToGm ? 'Forwarded to GM' : 'Rejected')}${loophole}`,
+                  date: report.smReview.reviewedAt,
+                });
+              }
+
+              // 4. General Manager approval remarks
+              if (report.gmApproval) {
+                let content = report.gmApproval.remarks || (report.gmApproval.approved ? 'Approved' : 'Rejected');
+                if (report.gmApproval.messageToSm) {
+                  content += `\n\n[PRIVATE] Message to Senior Manager: ${report.gmApproval.messageToSm}`;
+                }
+                commentsTimeline.push({
+                  role: 'General Manager',
+                  title: '4. General Manager Decision Remarks',
+                  content,
+                  date: report.gmApproval.approvedAt,
+                });
+              }
             }
 
             if (commentsTimeline.length === 0) return null;
@@ -1013,7 +1095,7 @@ export default function ReportDetailPage() {
           })()}
 
           {/* File Uploads & Cloudinary Attachments */}
-          <ReportAttachments reportId={report?.id} />
+          <ReportAttachments reportId={report?.id} reportFlowType={report?.flowType} reportStatus={report?.status} />
 
           <div className="card no-print" style={{ marginTop: 20 }}>
             <div className="card-title">Audit Trail</div>
@@ -1329,6 +1411,7 @@ export default function ReportDetailPage() {
                   <option value="MATERIAL">Material</option>
                   <option value="INLINE_QUALITY">Inline Quality</option>
                   <option value="VENDOR_QUALITY">Vendor Quality</option>
+                  <option value="DESIGN_TEAM">Design Team</option>
                 </select>
               </div>
               {inspectData.responsibleParty === 'OPERATOR' && (
@@ -1426,6 +1509,25 @@ export default function ReportDetailPage() {
                       });
                     }}
                     placeholder="Enter vendor quality details..."
+                    required
+                  />
+                </div>
+              )}
+              {inspectData.responsibleParty === 'DESIGN_TEAM' && (
+                <div className="form-group">
+                  <label>Design Team Details *</label>
+                  <input 
+                    type="text" 
+                    value={inspectData.responsibleName || ''} 
+                    onChange={e => {
+                      const val = e.target.value;
+                      setInspectData({
+                        ...inspectData,
+                        responsibleName: val,
+                        responsibleId: val
+                      });
+                    }}
+                    placeholder="Enter design team details..."
                     required
                   />
                 </div>
@@ -1738,6 +1840,62 @@ export default function ReportDetailPage() {
           <div className="form-group">
             <label style={{ display: 'block', marginBottom: 6 }}>Message to Senior Manager (Optional)</label>
             <textarea value={messageToSm} onChange={e => setMessageToSm(e.target.value)} placeholder="Add a private message to Senior Manager…" rows={3} style={{ width: '100%', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: 8, borderRadius: 6 }} />
+          </div>
+        </ActionModal>
+      )}
+      {(modal === 'senior-approve' || modal === 'senior-reject') && isType2 && status === 'PENDING_SENIOR_APPROVAL' && (
+        <ActionModal
+          title={modal === 'senior-approve' ? 'Senior Approver — Approve Report' : 'Senior Approver — Reject Report'}
+          onClose={() => setModal(null)}
+          actionLabel={modal === 'senior-approve' ? 'Approve (Send to Stores)' : 'Reject Report'}
+          variant={modal === 'senior-approve' ? 'success' : 'danger'}
+          loading={actionMutation.isPending}
+          onConfirm={() => {
+            const body = {
+              approved: modal === 'senior-approve',
+              loopholeNote: seniorData.loopholeNote,
+              decisionNote: seniorData.decisionNote,
+              biasedFlag: Boolean(seniorData.biasedFlag),
+              remarks: seniorData.remarks || undefined,
+              costEstimate: seniorData.costEstimate !== '' ? Number(seniorData.costEstimate) : undefined,
+              timeEstimateHours: seniorData.timeEstimateHours ? Number(seniorData.timeEstimateHours) : undefined,
+              lossAmount: seniorData.lossAmount !== '' ? Number(seniorData.lossAmount) : undefined,
+            };
+            if (seniorData.rejectionStageCosts && Object.keys(seniorData.rejectionStageCosts).length > 0) {
+              body.rejectionStageCosts = seniorData.rejectionStageCosts;
+            }
+            doAction('senior-approve', body);
+          }}
+        >
+          <div className="form-grid">
+            <div className="form-group full">
+              <label>Loophole Note *</label>
+              <textarea value={seniorData.loopholeNote} onChange={e => setSeniorData({ ...seniorData, loopholeNote: e.target.value })} placeholder="Describe systemic loopholes..." required rows={2} />
+            </div>
+            <div className="form-group">
+              <label>Cost Estimate (₹)</label>
+              <input type="number" min="0" step="1" value={seniorData.costEstimate} onChange={e => setSeniorData({ ...seniorData, costEstimate: e.target.value ? Math.round(Number(e.target.value)) : '' })} />
+            </div>
+            <div className="form-group">
+              <label>Time Estimate (Hours) (Optional)</label>
+              <input type="number" min="0" step="1" value={seniorData.timeEstimateHours} onChange={e => setSeniorData({ ...seniorData, timeEstimateHours: e.target.value ? Math.round(Number(e.target.value)) : '' })} />
+            </div>
+            <div className="form-group">
+              <label>Loss Amount (₹) (Optional)</label>
+              <input type="number" min="0" step="1" value={seniorData.lossAmount} onChange={e => setSeniorData({ ...seniorData, lossAmount: e.target.value ? Math.round(Number(e.target.value)) : '' })} />
+            </div>
+            <div className="form-group full" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+              <input type="checkbox" checked={seniorData.biasedFlag} onChange={e => setSeniorData({ ...seniorData, biasedFlag: e.target.checked })} id="seniorBiasedFlag" />
+              <label htmlFor="seniorBiasedFlag" style={{ margin: 0 }}>Mark as Biased / Conflict of Interest</label>
+            </div>
+            <div className="form-group full">
+              <label>Decision Note *</label>
+              <textarea value={seniorData.decisionNote} onChange={e => setSeniorData({ ...seniorData, decisionNote: e.target.value })} placeholder="Provide final decision notes..." required rows={2} />
+            </div>
+            <div className="form-group full">
+              <label>Additional Remarks (Optional)</label>
+              <textarea value={seniorData.remarks} onChange={e => setSeniorData({ ...seniorData, remarks: e.target.value })} placeholder="Optional remarks..." rows={2} />
+            </div>
           </div>
         </ActionModal>
       )}

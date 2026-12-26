@@ -11,7 +11,7 @@ import {
   Index,
 } from 'typeorm';
 import { User } from '../users/user.entity';
-import { ReportStatus, RaisedByRole } from '../common/enums/report-status.enum';
+import { ReportStatus, RaisedByRole, FlowType } from '../common/enums/report-status.enum';
 import { InspectionDetail } from '../inspection/inspection-detail.entity';
 import { SmReview } from '../sm-review/sm-review.entity';
 import { GmApproval } from '../gm-approval/gm-approval.entity';
@@ -84,6 +84,9 @@ export class DefectReport {
   @Index()
   @Column({ type: 'simple-enum', enum: ReportStatus, default: ReportStatus.DRAFT })
   status: ReportStatus;
+
+  @Column({ name: 'flowType', type: 'varchar', length: 20, default: FlowType.TYPE_1 })
+  flowType: FlowType;
 
   @Column({ type: 'varchar', nullable: true })
   inspectionType: string | null;  // 'REWORK' | 'REJECTION' — null for legacy reports

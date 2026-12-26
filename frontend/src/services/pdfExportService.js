@@ -41,7 +41,7 @@ function computeSummary(reports) {
   const total = reports.length;
   const open = reports.filter(r => !['CLOSED', 'APPROVED', 'REJECTED'].includes(r?.status)).length;
   const closed = reports.filter(r => r?.status === 'CLOSED').length;
-  const pending = reports.filter(r => ['PENDING_INSPECTION', 'PENDING_ACCOUNTS_REVIEW', 'PENDING_SM_REVIEW', 'PENDING_GM_APPROVAL'].includes(r?.status)).length;
+  const pending = reports.filter(r => ['PENDING_INSPECTION', 'PENDING_ACCOUNTS_REVIEW', 'PENDING_SM_REVIEW', 'PENDING_SENIOR_APPROVAL', 'PENDING_GM_APPROVAL'].includes(r?.status)).length;
   const vendorCases = reports.filter(r => r.inspectionDetail?.responsibleParty === 'VENDOR').length;
   const operatorCases = reports.filter(r => r.inspectionDetail?.responsibleParty === 'OPERATOR').length;
   const totalCost = reports.reduce((sum, r) => sum + (Number(r.inspectionDetail?.costEstimate) || 0), 0);
@@ -94,7 +94,7 @@ export function exportToPDF(reports, filters, user, { vendors = [], operators = 
   const now = new Date();
 
   const tableHeaders = [
-    ['Report No', 'SC / PO Number', 'Component', 'Error Type', 'Responsible Party', 'Responsible Party Name', 'Stage of Failure', 'Status', 'Total Cost', 'Date'],
+    ['Report No', 'SC / PO Number', 'Component', 'Error Type', 'Responsible Party', 'Responsible Party Name', 'Stage of Failure', 'Flow', 'Status', 'Total Cost', 'Date'],
   ];
 
   const tableData = safeReports.map(r => [
@@ -105,6 +105,7 @@ export function exportToPDF(reports, filters, user, { vendors = [], operators = 
     resolveResponsibleParty(r.inspectionDetail?.responsibleParty),
     resolveResponsiblePartyName(r, vendors, operators),
     r.rejectionFailedStage || r.inspectionDetail?.rejectionFailedStage || r.stageOfFailure || '—',
+    r.flowType || 'TYPE_1',
     r.status || '—',
     { content: `₹${Number(r.inspectionDetail?.costEstimate || 0).toLocaleString('en-IN')}`, styles: { halign: 'right' } },
     r.createdAt ? formatDate(r.createdAt) : '—',
@@ -246,9 +247,10 @@ export function exportToPDF(reports, filters, user, { vendors = [], operators = 
       4: { cellWidth: 18 },
       5: { cellWidth: 24 },
       6: { cellWidth: 22 },
-      7: { cellWidth: 18 },
-      8: { cellWidth: 18, halign: 'right' },
-      9: { cellWidth: 20, halign: 'center' },
+      7: { cellWidth: 14, halign: 'center' },
+      8: { cellWidth: 18 },
+      9: { cellWidth: 18, halign: 'right' },
+      10: { cellWidth: 20, halign: 'center' },
     },
     margin: { top: 30, bottom: 10, left: MARGIN, right: MARGIN },
     tableWidth: CONTENT_WIDTH,

@@ -6,19 +6,62 @@ import { DefectReport } from './defect-report.entity';
 import { InspectionDetail } from '../inspection/inspection-detail.entity';
 import { SmReview } from '../sm-review/sm-review.entity';
 import { GmApproval } from '../gm-approval/gm-approval.entity';
+import { SeniorApproval } from '../senior-approval/senior-approval.entity';
 import { AuditLog, AuditActionType } from '../audit-log/audit-log.entity';
 import { InspectReportDto } from './dto/inspect-report.dto';
 import { SmReviewDto } from './dto/sm-review.dto';
 import { GmApproveDto } from './dto/gm-approve.dto';
-import { ReportStatus, RaisedByRole, ResponsibleParty } from '../common/enums/report-status.enum';
+import { SeniorApproveDto } from './dto/senior-approve.dto';
+import { ReportStatus, RaisedByRole, ResponsibleParty, FlowType } from '../common/enums/report-status.enum';
 import { Role } from '../common/enums/role.enum';
 import { ActingUser } from './defect-reports.types';
 import { calculateTotalCost } from './utils/cost-calculator';
 import { ComponentIssueService } from '../component-issue/component-issue.service';
+import { ComponentIssue } from '../component-issue/component-issue.entity';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const VALID_TRANSITIONS_TYPE_1: Record<ReportStatus, ReportStatus[]> = {
+  [ReportStatus.DRAFT]: [ReportStatus.PENDING_INSPECTION, ReportStatus.PENDING_ACCOUNTS_REVIEW, ReportStatus.PENDING_SM_REVIEW],
+  [ReportStatus.PENDING_INSPECTION]: [ReportStatus.PENDING_ACCOUNTS_REVIEW, ReportStatus.INSPECTOR_DRAFT],
+  [ReportStatus.INSPECTOR_DRAFT]: [ReportStatus.PENDING_ACCOUNTS_REVIEW, ReportStatus.INSPECTOR_DRAFT],
+  [ReportStatus.PENDING_ACCOUNTS_REVIEW]: [ReportStatus.PENDING_SM_REVIEW, ReportStatus.ACCOUNTS_DRAFT],
+  [ReportStatus.ACCOUNTS_DRAFT]: [ReportStatus.PENDING_SM_REVIEW, ReportStatus.ACCOUNTS_DRAFT],
+  [ReportStatus.PENDING_SM_REVIEW]: [ReportStatus.PENDING_GM_APPROVAL, ReportStatus.REJECTED],
+  [ReportStatus.PENDING_SENIOR_APPROVAL]: [],
+  [ReportStatus.PENDING_GM_APPROVAL]: [ReportStatus.APPROVED, ReportStatus.REJECTED],
+  [ReportStatus.APPROVED]: [ReportStatus.COMPONENTS_ISSUED, ReportStatus.CLOSED],
+  [ReportStatus.COMPONENTS_ISSUED]: [ReportStatus.REWORK_IN_PROGRESS, ReportStatus.NEW_PRODUCTION, ReportStatus.CLOSED],
+  [ReportStatus.REWORK_IN_PROGRESS]: [ReportStatus.NEW_PRODUCTION, ReportStatus.CLOSED],
+  [ReportStatus.NEW_PRODUCTION]: [ReportStatus.CLOSED],
+  [ReportStatus.REJECTED]: [],
+  [ReportStatus.CLOSED]: [],
+};
+
+export const VALID_TRANSITIONS_TYPE_2: Record<ReportStatus, ReportStatus[]> = {
+  [ReportStatus.DRAFT]: [ReportStatus.PENDING_INSPECTION, ReportStatus.PENDING_ACCOUNTS_REVIEW],
+  [ReportStatus.PENDING_INSPECTION]: [ReportStatus.PENDING_ACCOUNTS_REVIEW, ReportStatus.INSPECTOR_DRAFT],
+  [ReportStatus.INSPECTOR_DRAFT]: [ReportStatus.PENDING_ACCOUNTS_REVIEW, ReportStatus.INSPECTOR_DRAFT],
+  [ReportStatus.PENDING_ACCOUNTS_REVIEW]: [ReportStatus.PENDING_SENIOR_APPROVAL, ReportStatus.ACCOUNTS_DRAFT],
+  [ReportStatus.ACCOUNTS_DRAFT]: [ReportStatus.PENDING_SENIOR_APPROVAL, ReportStatus.ACCOUNTS_DRAFT],
+  [ReportStatus.PENDING_SM_REVIEW]: [],
+  [ReportStatus.PENDING_SENIOR_APPROVAL]: [ReportStatus.APPROVED, ReportStatus.REJECTED],
+  [ReportStatus.PENDING_GM_APPROVAL]: [],
+  [ReportStatus.APPROVED]: [ReportStatus.COMPONENTS_ISSUED, ReportStatus.CLOSED],
+  [ReportStatus.COMPONENTS_ISSUED]: [ReportStatus.REWORK_IN_PROGRESS, ReportStatus.NEW_PRODUCTION, ReportStatus.CLOSED],
+  [ReportStatus.REWORK_IN_PROGRESS]: [ReportStatus.NEW_PRODUCTION, ReportStatus.CLOSED],
+  [ReportStatus.NEW_PRODUCTION]: [ReportStatus.CLOSED],
+  [ReportStatus.REJECTED]: [],
+  [ReportStatus.CLOSED]: [],
+};
 
 @Injectable()
 export class DefectReportsWorkflowService {
   private readonly logger = new Logger(DefectReportsWorkflowService.name);
+
+  private getReportFlowType(report: DefectReport): FlowType {
+    return report.flowType === FlowType.TYPE_2 ? FlowType.TYPE_2 : FlowType.TYPE_1;
+  }
 
   constructor(
     @InjectRepository(DefectReport)
@@ -219,6 +262,10 @@ export class DefectReportsWorkflowService {
         });
         if (!report) throw new NotFoundException('Defect report not found');
 
+        if (this.getReportFlowType(report) === FlowType.TYPE_2) {
+          throw new ForbiddenException('Senior Manager review is not available for TYPE_2 reports');
+        }
+
         if (report.status !== ReportStatus.PENDING_SM_REVIEW) {
           throw new BadRequestException('Report is not pending SM review');
         }
@@ -347,6 +394,10 @@ export class DefectReportsWorkflowService {
         });
         if (!report) throw new NotFoundException('Defect report not found');
 
+        if (this.getReportFlowType(report) === FlowType.TYPE_2) {
+          throw new ForbiddenException('General Manager approval is not available for TYPE_2 reports');
+        }
+
         if (report.status !== ReportStatus.PENDING_GM_APPROVAL) {
           throw new BadRequestException('Report is not pending GM approval');
         }
@@ -408,6 +459,173 @@ export class DefectReportsWorkflowService {
     return result;
   }
 
+  async seniorApprove(reportId: string, dto: SeniorApproveDto, actor: ActingUser) {
+    this.logger.log(`[FLOW_DIAGNOSTICS] Senior Approve endpoint entered. ReportId: ${reportId}`);
+    if (actor.role !== Role.SENIOR_APPROVER) {
+      throw new ForbiddenException('Only Senior Approver can perform this action');
+    }
+
+    let result: DefectReport;
+    let from: ReportStatus | undefined = undefined;
+    let isApproved = false;
+
+    try {
+      this.logger.log(`[FLOW_DIAGNOSTICS] Senior Approve - Database transaction started`);
+      result = await this.reportsRepo.manager.transaction(async (manager) => {
+        const reportsRepo = manager.getRepository(DefectReport);
+        const seniorApprovalRepo = manager.getRepository(SeniorApproval);
+        const auditRepo = manager.getRepository(AuditLog);
+        const inspectionRepo = manager.getRepository(InspectionDetail);
+
+        const report = await reportsRepo.findOne({
+          where: { id: reportId },
+          relations: ['raisedBy', 'inspectionDetail', 'smReview', 'gmApproval', 'componentIssues'],
+          relationLoadStrategy: 'query',
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!report) throw new NotFoundException('Defect report not found');
+
+        if (this.getReportFlowType(report) !== FlowType.TYPE_2) {
+          throw new ForbiddenException('Senior Approver cannot act on TYPE_1 reports');
+        }
+
+        if (report.status !== ReportStatus.PENDING_SENIOR_APPROVAL) {
+          throw new BadRequestException('Report is not pending senior approval');
+        }
+
+        if (report.inspectionDetail) {
+          const numericFields = ['costEstimate', 'timeEstimateHours', 'lossAmount'];
+          let changed = false;
+          let costEstimateExplicitlySet = false;
+          let stageCostsChanged = false;
+          const newLogs: any[] = [];
+
+          for (const field of numericFields) {
+            if ((dto as any)[field] !== undefined) {
+              const oldVal = (report.inspectionDetail as any)[field];
+              const newVal = (dto as any)[field];
+              const oldNum = oldVal != null ? Number(oldVal) : null;
+              const newNum = newVal != null ? Number(newVal) : null;
+              if (oldNum !== newNum) {
+                newLogs.push(auditRepo.create({
+                  reportId: report.id,
+                  actorId: actor.id,
+                  actorRole: actor.role,
+                  actionType: AuditActionType.FIELD_EDIT,
+                  fieldName: field,
+                  oldValue: String(oldVal ?? ''),
+                  newValue: String(newVal ?? ''),
+                  note: `Senior Approver edited ${field} during approval`,
+                }));
+                (report.inspectionDetail as any)[field] = newVal;
+                if (field === 'costEstimate') costEstimateExplicitlySet = true;
+                changed = true;
+              }
+            }
+          }
+
+          if (dto.rejectionStageCosts !== undefined) {
+            const oldVal = report.inspectionDetail.rejectionStageCosts;
+            const newVal = dto.rejectionStageCosts;
+            const oldStr = oldVal != null ? JSON.stringify(oldVal) : '';
+            const newStr = newVal != null ? JSON.stringify(newVal) : '';
+            if (oldStr !== newStr) {
+              newLogs.push(auditRepo.create({
+                reportId: report.id,
+                actorId: actor.id,
+                actorRole: actor.role,
+                actionType: AuditActionType.FIELD_EDIT,
+                fieldName: 'rejectionStageCosts',
+                oldValue: oldStr,
+                newValue: newStr,
+                note: `Senior Approver edited rejectionStageCosts during approval`,
+              }));
+              report.inspectionDetail.rejectionStageCosts = newVal;
+              report.rejectionStageCosts = newVal;
+              stageCostsChanged = true;
+              changed = true;
+            }
+          }
+
+          if (stageCostsChanged && !costEstimateExplicitlySet) {
+            report.inspectionDetail.costEstimate = calculateTotalCost(report);
+            changed = true;
+          }
+
+          if (newLogs.length > 0) {
+            await auditRepo.save(newLogs);
+          }
+
+          if (changed) {
+            await inspectionRepo.save(report.inspectionDetail);
+          }
+        }
+
+        let seniorApproval = await seniorApprovalRepo.findOne({
+          where: { reportId: report.id },
+        });
+        if (!seniorApproval) {
+          seniorApproval = seniorApprovalRepo.create({ reportId: report.id });
+        } else {
+          seniorApproval.reportId = report.id;
+        }
+        Object.assign(seniorApproval, {
+          approverId: actor.id,
+          approved: dto.approved,
+          loopholeNote: dto.loopholeNote,
+          decisionNote: dto.decisionNote,
+          biasedFlag: dto.biasedFlag ?? false,
+          remarks: dto.remarks ?? null,
+        });
+        await seniorApprovalRepo.save(seniorApproval);
+        (report as any).seniorApproval = seniorApproval;
+
+        from = report.status;
+        report.status = dto.approved ? ReportStatus.APPROVED : ReportStatus.REJECTED;
+        isApproved = dto.approved;
+        await reportsRepo.save(report);
+        await this.logStatusChange(
+          report.id,
+          actor,
+          from,
+          report.status,
+          dto.remarks || dto.decisionNote,
+          manager,
+        );
+
+        if (report.inspectionDetail) delete (report.inspectionDetail as any).report;
+        if (report.smReview) delete (report.smReview as any).report;
+        if (report.gmApproval) delete (report.gmApproval as any).report;
+        if ((report as any).seniorApproval) delete (report as any).seniorApproval.report;
+
+        return report;
+      });
+      this.logger.log(`[FLOW_DIAGNOSTICS] Senior Approve - Transaction committed`);
+    } catch (error: any) {
+      this.logger.error(`[FLOW_DIAGNOSTICS] Senior Approve - Transaction rolled back: ${error.message}`);
+      throw error;
+    }
+
+    // Emit the same post-commit events as GM approval
+    this.emitStatusChange(
+      result,
+      from,
+      actor,
+      dto.approved ? 'Senior Approver Approved' : 'Senior Approver Rejected',
+      dto.remarks || dto.decisionNote,
+    );
+
+    if (isApproved && result.inspectionDetail) {
+      if (result.inspectionDetail.responsibleParty === ResponsibleParty.OPERATOR) {
+        this.events.emit('report.approved.operator_fault', { report: result, gmId: actor.id });
+      } else if (result.inspectionDetail.responsibleParty === ResponsibleParty.VENDOR) {
+        this.events.emit('report.approved.vendor_fault', { report: result, gmId: actor.id });
+      }
+    }
+
+    return result;
+  }
+
   async editFields(
     reportId: string,
     fields: { field: string; value: any }[],
@@ -458,14 +676,79 @@ export class DefectReportsWorkflowService {
 
         const gmAllowedFields = ['costEstimate', 'stageOfFailure', 'rejectionStageCosts', 'lossAmount', 'componentName', 'errorTypeName'];
         const accountsAllowedFields = ['materialCost', 'labourCost', 'otherCost', 'lossAmount', 'costRemarks', 'costEstimate', 'rejectionStageCosts', 'componentName', 'errorTypeName'];
+        const seniorApproverAllowedFields = [
+          'scNo',
+          'poNo',
+          'scOrPoNo',
+          'productId',
+          'componentName',
+          'errorTypeName',
+          'partNumber',
+          'batchNumber',
+          'quantity',
+          'stageOfFailure',
+          'defectDescription',
+          'reworkDescription',
+          'inspectionType',
+          'rejectionProcessTemplate',
+          'rejectionFailedStage',
+          'rejectionStageCosts',
+          'rejectionDescription',
+          'errorType',
+          'rootCause',
+          'responsibleParty',
+          'responsibleId',
+          'decision',
+          'alternativeNote',
+          'costEstimate',
+          'materialCost',
+          'labourCost',
+          'otherCost',
+          'costRemarks',
+          'timeEstimateHours',
+          'lossAmount',
+          'dcNumber',
+        ];
+        const protectedFields = [
+          'id',
+          'reportNumber',
+          'status',
+          'flowType',
+          'raisedById',
+          'raisedByRole',
+          'componentsIssued',
+          'componentsIssuedById',
+          'componentsIssuedAt',
+          'createdAt',
+          'updatedAt',
+        ];
+
+        const reportFlowType = this.getReportFlowType(report);
 
         if (
           actor.role !== Role.SENIOR_MANAGER &&
           actor.role !== Role.GENERAL_MANAGER &&
           actor.role !== Role.ACCOUNTS &&
+          actor.role !== Role.SENIOR_APPROVER &&
           actor.role !== Role.ADMIN
         ) {
-          throw new BadRequestException('Only Admin, Senior Manager, General Manager, or Accounts can edit report data');
+          throw new BadRequestException('Only Admin, Senior Manager, General Manager, Senior Approver, or Accounts can edit report data');
+        }
+
+        if (
+          reportFlowType === FlowType.TYPE_2 &&
+          (actor.role === Role.SENIOR_MANAGER || actor.role === Role.GENERAL_MANAGER)
+        ) {
+          throw new ForbiddenException(`${actor.role} cannot edit TYPE_2 reports`);
+        }
+
+        if (actor.role === Role.SENIOR_APPROVER) {
+          if (reportFlowType !== FlowType.TYPE_2) {
+            throw new ForbiddenException('Senior Approver cannot edit TYPE_1 reports');
+          }
+          if (report.status !== ReportStatus.PENDING_SENIOR_APPROVAL) {
+            throw new BadRequestException('Senior Approver can only edit TYPE_2 reports that are pending senior approval');
+          }
         }
 
         if (actor.role === Role.GENERAL_MANAGER && report.status !== ReportStatus.PENDING_GM_APPROVAL) {
@@ -501,6 +784,18 @@ export class DefectReportsWorkflowService {
             throw new BadRequestException('Status cannot be manually edited through editField. Use transitionStatus instead.');
           }
 
+          if (field === 'flowType') {
+            throw new BadRequestException('flowType is immutable and cannot be edited.');
+          }
+
+          if (protectedFields.includes(field) && actor.role !== Role.ADMIN) {
+            throw new BadRequestException(`Field '${field}' cannot be edited`);
+          }
+
+          if (actor.role === Role.SENIOR_APPROVER && !seniorApproverAllowedFields.includes(field)) {
+            throw new BadRequestException(`Senior Approver cannot edit field '${field}'`);
+          }
+
           if (actor.role === Role.SENIOR_MANAGER && !smAllowedFields.includes(field)) {
             throw new BadRequestException('Senior Manager cannot edit this field');
           }
@@ -528,7 +823,7 @@ export class DefectReportsWorkflowService {
                 (report.inspectionDetail as any)[field] = Number(newValue);
               }
               inspectionModified = true;
-            } else if (actor.role === Role.ADMIN) {
+            } else if (actor.role === Role.ADMIN || actor.role === Role.SENIOR_APPROVER) {
               report.inspectionDetail = inspectionRepo.create({ reportId: report.id });
               if (field === 'costRemarks') {
                 report.inspectionDetail.costRemarks = newValue;
@@ -547,7 +842,7 @@ export class DefectReportsWorkflowService {
                 costEstimateExplicitlySet = true;
               }
               inspectionModified = true;
-            } else if (actor.role === Role.ADMIN) {
+            } else if (actor.role === Role.ADMIN || actor.role === Role.SENIOR_APPROVER) {
               report.inspectionDetail = inspectionRepo.create({ reportId: report.id });
               (report.inspectionDetail as any)[field] = Number(newValue);
               if (field === 'costEstimate') {
@@ -567,20 +862,63 @@ export class DefectReportsWorkflowService {
               report.inspectionDetail.rejectionStageCosts = parsed;
               inspectionModified = true;
             }
+          } else if (field === 'quantity') {
+            oldValue = report.quantity;
+            report.quantity = Number(newValue);
+            reportModified = true;
           } else {
+            const reportFields = [
+              'scNo',
+              'poNo',
+              'scOrPoNo',
+              'productId',
+              'componentName',
+              'errorTypeName',
+              'partNumber',
+              'batchNumber',
+              'stageOfFailure',
+              'defectDescription',
+              'reworkDescription',
+              'inspectionType',
+              'rejectionProcessTemplate',
+              'rejectionFailedStage',
+              'rejectionDescription',
+            ];
+            const inspectionStringFields = [
+              'errorType',
+              'rootCause',
+              'responsibleParty',
+              'responsibleId',
+              'decision',
+              'alternativeNote',
+              'reworkDescription',
+              'rejectionProcessTemplate',
+              'rejectionFailedStage',
+              'rejectionDescription',
+              'dcNumber',
+            ];
             oldValue = (report as any)[field];
-            if (field in report) {
+            if (field in report || (actor.role === Role.SENIOR_APPROVER && reportFields.includes(field))) {
               (report as any)[field] = newValue;
               reportModified = true;
             }
             if (report.inspectionDetail) {
               if (field === 'errorTypeName') {
+                if (oldValue === undefined) oldValue = report.inspectionDetail.errorType;
                 report.inspectionDetail.errorType = newValue;
                 inspectionModified = true;
-              } else if (field in report.inspectionDetail) {
+              } else if (
+                field in report.inspectionDetail ||
+                (actor.role === Role.SENIOR_APPROVER && inspectionStringFields.includes(field))
+              ) {
+                if (oldValue === undefined) oldValue = (report.inspectionDetail as any)[field];
                 (report.inspectionDetail as any)[field] = newValue;
                 inspectionModified = true;
               }
+            } else if (actor.role === Role.SENIOR_APPROVER && inspectionStringFields.includes(field)) {
+              report.inspectionDetail = inspectionRepo.create({ reportId: report.id });
+              (report.inspectionDetail as any)[field] = newValue;
+              inspectionModified = true;
             }
           }
 
@@ -659,29 +997,34 @@ export class DefectReportsWorkflowService {
         });
         if (!report) throw new NotFoundException('Defect report not found');
         
-        // Workflow State Machine rules
-        const validTransitions: Record<ReportStatus, ReportStatus[]> = {
-          [ReportStatus.DRAFT]: [ReportStatus.PENDING_INSPECTION, ReportStatus.PENDING_ACCOUNTS_REVIEW, ReportStatus.PENDING_SM_REVIEW],
-          [ReportStatus.PENDING_INSPECTION]: [ReportStatus.PENDING_ACCOUNTS_REVIEW, ReportStatus.INSPECTOR_DRAFT],
-          [ReportStatus.INSPECTOR_DRAFT]: [ReportStatus.PENDING_ACCOUNTS_REVIEW, ReportStatus.INSPECTOR_DRAFT],
-          [ReportStatus.PENDING_ACCOUNTS_REVIEW]: [ReportStatus.PENDING_SM_REVIEW, ReportStatus.ACCOUNTS_DRAFT],
-          [ReportStatus.ACCOUNTS_DRAFT]: [ReportStatus.PENDING_SM_REVIEW, ReportStatus.ACCOUNTS_DRAFT],
-          [ReportStatus.PENDING_SM_REVIEW]: [ReportStatus.PENDING_GM_APPROVAL, ReportStatus.REJECTED],
-          [ReportStatus.PENDING_GM_APPROVAL]: [ReportStatus.APPROVED, ReportStatus.REJECTED],
-          [ReportStatus.APPROVED]: [ReportStatus.COMPONENTS_ISSUED, ReportStatus.CLOSED],
-          [ReportStatus.COMPONENTS_ISSUED]: [ReportStatus.REWORK_IN_PROGRESS, ReportStatus.NEW_PRODUCTION, ReportStatus.CLOSED],
-          [ReportStatus.REWORK_IN_PROGRESS]: [ReportStatus.NEW_PRODUCTION, ReportStatus.CLOSED],
-          [ReportStatus.NEW_PRODUCTION]: [ReportStatus.CLOSED],
-          [ReportStatus.REJECTED]: [],
-          [ReportStatus.CLOSED]: [],
-        };
+        // Workflow State Machine rules separated by flowType
+        if (actor.role === Role.SENIOR_APPROVER) {
+          throw new ForbiddenException('Senior Approver cannot use generic status transitions');
+        }
+
+        const reportFlowType = this.getReportFlowType(report);
+        if (
+          reportFlowType === FlowType.TYPE_2 &&
+          (actor.role === Role.SENIOR_MANAGER || actor.role === Role.GENERAL_MANAGER)
+        ) {
+          throw new ForbiddenException(`${actor.role} cannot transition TYPE_2 reports`);
+        }
+
+        const validTransitions =
+          reportFlowType === FlowType.TYPE_2 ? VALID_TRANSITIONS_TYPE_2 : VALID_TRANSITIONS_TYPE_1;
 
         if (actor.role === Role.ACCOUNTS) {
+          const expectedSubmitTarget =
+            reportFlowType === FlowType.TYPE_2
+              ? ReportStatus.PENDING_SENIOR_APPROVAL
+              : ReportStatus.PENDING_SM_REVIEW;
           if (
             (report.status !== ReportStatus.PENDING_ACCOUNTS_REVIEW && report.status !== ReportStatus.ACCOUNTS_DRAFT) ||
-            (newStatus !== ReportStatus.PENDING_SM_REVIEW && newStatus !== ReportStatus.ACCOUNTS_DRAFT)
+            (newStatus !== expectedSubmitTarget && newStatus !== ReportStatus.ACCOUNTS_DRAFT)
           ) {
-            throw new BadRequestException('Accounts can only submit reports pending accounts review or accounts draft to Senior Manager review or accounts draft.');
+            throw new BadRequestException(
+              `Accounts can only submit reports pending accounts review or accounts draft to ${expectedSubmitTarget} or accounts draft.`,
+            );
           }
 
           const insp = report.inspectionDetail;
@@ -689,9 +1032,9 @@ export class DefectReportsWorkflowService {
             throw new BadRequestException('Inspection details are missing. Cannot proceed.');
           }
 
-          if (newStatus === ReportStatus.PENDING_SM_REVIEW) {
+          if (newStatus === expectedSubmitTarget) {
             if (insp.materialCost == null || insp.labourCost == null || insp.lossAmount == null || insp.costEstimate == null) {
-              throw new BadRequestException('materialCost, labourCost, lossAmount, and costEstimate are required before passing to SM.');
+              throw new BadRequestException('materialCost, labourCost, lossAmount, and costEstimate are required before submitting.');
             }
           }
         }
@@ -733,53 +1076,69 @@ export class DefectReportsWorkflowService {
     this.logger.log(`[FLOW_DIAGNOSTICS] IssueComponents endpoint entered. ReportId: ${reportId}`);
     let result: DefectReport;
     let from: ReportStatus | undefined = undefined;
+    let savedIssueId: string | undefined = undefined;
+    let resolvedIssuedToId: string | null = null;
+    const issueRemarks = dto.remarks || '';
+    const auditNote = issueRemarks || 'Components were issued by the Store Manager.';
 
     try {
       this.logger.log(`[FLOW_DIAGNOSTICS] IssueComponents - Database transaction started`);
       result = await this.reportsRepo.manager.transaction(async (manager) => {
         const reportsRepo = manager.getRepository(DefectReport);
         const auditRepo = manager.getRepository(AuditLog);
+        const issueRepo = manager.getRepository(ComponentIssue);
 
-        const report = await reportsRepo.findOne({ 
+        const report = await reportsRepo.findOne({
           where: { id: reportId },
           relations: ['inspectionDetail'],
           relationLoadStrategy: 'query',
           lock: { mode: 'pessimistic_write' },
         });
         if (!report) throw new NotFoundException('Defect report not found');
-        
+
         if (report.status !== ReportStatus.APPROVED) {
           throw new BadRequestException('Report must be APPROVED before components can be issued.');
         }
-        
+
         if (report.componentsIssued) {
           throw new BadRequestException('Components have already been issued for this report.');
         }
 
-        const componentsToIssue = dto.components || (report.componentName ? [{
-          componentId: report.componentName,
-          componentName: report.componentName,
-          qty: report.quantity || 1,
-        }] : []);
+        const rawIssuedToId = dto.issuedToId || report.raisedById || null;
+        resolvedIssuedToId = rawIssuedToId && UUID_REGEX.test(rawIssuedToId) ? rawIssuedToId : null;
 
-        if (componentsToIssue.length > 0) {
-          await this.componentIssueService.issueComponents(actor.id, {
+        const componentsToIssue =
+          dto.components && dto.components.length > 0
+            ? dto.components
+            : [
+                {
+                  componentId: report.componentName || '',
+                  componentName: report.componentName || 'N/A',
+                  qty: report.quantity || 1,
+                  source: 'ECR_STORE',
+                },
+              ];
+
+        const savedIssue = await issueRepo.save(
+          issueRepo.create({
             reportId: report.id,
-            issuedToId: dto.issuedToId || report.raisedById || actor.id,
+            storeManagerId: actor.id,
+            issuedToId: resolvedIssuedToId as any,
             components: componentsToIssue,
-            remarks: dto.remarks,
-          });
-        }
+            remarks: issueRemarks,
+          }),
+        );
+        savedIssueId = savedIssue?.id;
 
         from = report.status;
         report.componentsIssued = true;
         report.componentsIssuedById = actor.id;
         report.componentsIssuedAt = new Date();
-        report.issueRemarks = dto.remarks || '';
+        report.issueRemarks = issueRemarks;
         report.status = ReportStatus.COMPONENTS_ISSUED;
-        
+
         await reportsRepo.save(report);
-        
+
         await auditRepo.save(
           auditRepo.create({
             reportId: report.id,
@@ -788,10 +1147,10 @@ export class DefectReportsWorkflowService {
             actionType: AuditActionType.COMPONENT_ISSUED,
             fromStatus: from,
             toStatus: report.status,
-            note: dto.remarks || 'Components were issued by the Store Manager.',
+            note: auditNote,
           }),
         );
-        
+
         // Break circular references for json serialization
         if (report.inspectionDetail) delete (report.inspectionDetail as any).report;
 
@@ -804,14 +1163,18 @@ export class DefectReportsWorkflowService {
     }
 
     // Emit events outside the transaction boundary
-    this.logger.log(`[FLOW_DIAGNOSTICS] IssueComponents - Events emitted (emitStatusChange & component.issued)`);
-    this.emitStatusChange(result, from, actor, 'Components Issued', dto.remarks || 'Components were issued by the Store Manager.');
-    this.events.emit('component.issued', {
-      reportId: result.id,
-      reportNumber: result.reportNumber,
-      actor,
-      remarks: dto.remarks || 'Components were issued by the Store Manager.',
-    });
+    this.logger.log(`[FLOW_DIAGNOSTICS] IssueComponents - Events emitted (emitStatusChange${resolvedIssuedToId ? ' & component.issued' : ''})`);
+    this.emitStatusChange(result, from, actor, 'Components Issued', auditNote);
+    if (resolvedIssuedToId) {
+      this.events.emit('component.issued', {
+        issueId: savedIssueId,
+        reportId: result.id,
+        reportNumber: result.reportNumber,
+        issuedToId: resolvedIssuedToId,
+        actor,
+        remarks: auditNote,
+      });
+    }
 
     return result;
   }

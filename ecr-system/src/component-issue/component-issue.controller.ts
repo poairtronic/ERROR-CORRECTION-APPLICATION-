@@ -27,7 +27,7 @@ export class ComponentIssueController {
   }
 
   @Get('report/:reportId')
-  @Roles(Role.STORE_MANAGER, Role.SENIOR_MANAGER, Role.GENERAL_MANAGER, Role.INSPECTOR)
+  @Roles(Role.STORE_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.GENERAL_MANAGER, Role.INSPECTOR)
   async getIssuesByReport(@Param('reportId') reportId: string) {
     return this.componentIssueService.getIssuesByReport(reportId);
   }

@@ -10,6 +10,7 @@ import { DefectReport } from '../defect-reports/defect-report.entity';
 import { ReportSequence } from '../defect-reports/report-sequence.entity';
 import { InspectionDetail } from '../inspection/inspection-detail.entity';
 import { ComponentIssue } from '../component-issue/component-issue.entity';
+import { AuditLog, AuditActionType } from '../audit-log/audit-log.entity';
 import { DefectReportsWorkflowService } from '../defect-reports/defect-reports-workflow.service';
 import { RmIntakeDto } from './dto/rm-intake.dto';
 import { MaterialIssuedDto } from './dto/material-issued.dto';
@@ -17,8 +18,10 @@ import {
   ReportStatus,
   RaisedByRole,
   Decision,
+  FlowType,
 } from '../common/enums/report-status.enum';
 import { Role } from '../common/enums/role.enum';
+import { AppSettings } from '../app-settings/app-settings.entity';
 
 @Injectable()
 export class InternalService {
@@ -54,7 +57,13 @@ export class InternalService {
         await manager.save(seq);
         const reportNumber = `AGIPL-${year}-ERR-${String(seq.lastValue).padStart(5, '0')}`;
 
+        const settingsRepo = manager.getRepository(AppSettings);
+        const settings = await settingsRepo.findOne({ where: { id: 1 } });
+        const activeFlowType =
+          settings?.activeFlowType === FlowType.TYPE_2 ? FlowType.TYPE_2 : FlowType.TYPE_1;
+
         const report = manager.create(DefectReport, {
+          flowType: activeFlowType,
           scOrPoNo: `${dto.scNumber} / ${dto.poNumber}`,
           scNo: dto.scNumber,
           poNo: dto.poNumber,
@@ -132,60 +141,87 @@ export class InternalService {
     reportNumber?: string;
     newStatus?: string;
   }> {
-    const report = await this.reportsRepo.findOne({
-      where: { reportNumber: dto.reportNumber },
+    const issueNote = `Issued from RM/V-Smart by ${dto.issuedByName} on ${dto.issuedAt}. Stock TX: ${dto.stockTransactionId}`;
+
+    const outcome = await this.reportsRepo.manager.transaction(async (manager: EntityManager) => {
+      const reportsRepo = manager.getRepository(DefectReport);
+      const issueRepo = manager.getRepository(ComponentIssue);
+      const auditRepo = manager.getRepository(AuditLog);
+
+      const report = await reportsRepo.findOne({
+        where: { reportNumber: dto.reportNumber },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!report) {
+        throw new NotFoundException(
+          `Defect report with report number ${dto.reportNumber} not found`,
+        );
+      }
+
+      if (
+        report.status === ReportStatus.COMPONENTS_ISSUED ||
+        report.status === ReportStatus.CLOSED
+      ) {
+        return { alreadyProcessed: true as const, report };
+      }
+
+      if (report.status !== ReportStatus.APPROVED) {
+        throw new BadRequestException(
+          `Cannot issue components. Defect report ${dto.reportNumber} is not in an approved state (current status: ${report.status}).`,
+        );
+      }
+
+      const componentIssue = issueRepo.create({
+        reportId: report.id,
+        storeManagerId: null as any,
+        issuedToId: null as any,
+        components: [
+          {
+            componentName: report.componentName,
+            qty: dto.issuedQty,
+            source: 'RM_VSMART',
+          },
+        ] as any,
+        remarks: issueNote,
+      });
+      await issueRepo.save(componentIssue);
+
+      report.componentsIssued = true;
+      report.componentsIssuedAt = new Date(dto.issuedAt);
+      report.componentsIssuedById = 'RM_SYSTEM';
+      report.status = ReportStatus.COMPONENTS_ISSUED;
+      const savedReport = await reportsRepo.save(report);
+
+      await auditRepo.save(
+        auditRepo.create({
+          reportId: savedReport.id,
+          actorId: null as any,
+          actorRole: Role.STORE_MANAGER,
+          actionType: AuditActionType.COMPONENT_ISSUED,
+          fromStatus: ReportStatus.APPROVED,
+          toStatus: ReportStatus.COMPONENTS_ISSUED,
+          note: issueNote,
+        }),
+      );
+
+      return { alreadyProcessed: false as const, report: savedReport };
     });
 
-    if (!report) {
-      throw new NotFoundException(
-        `Defect report with report number ${dto.reportNumber} not found`,
-      );
-    }
-
-    if (
-      report.status === ReportStatus.COMPONENTS_ISSUED ||
-      report.status === ReportStatus.CLOSED
-    ) {
+    if (outcome.alreadyProcessed) {
       return { success: true, message: 'Already processed' };
     }
 
-    if (report.status !== ReportStatus.APPROVED) {
-      throw new BadRequestException(
-        `Cannot issue components. Defect report ${dto.reportNumber} is not in an approved state (current status: ${report.status}).`,
-      );
-    }
-
-    const issueRepo = this.reportsRepo.manager.getRepository(ComponentIssue);
-    const componentIssue = issueRepo.create({
-      reportId: report.id,
-      issuedToId: null as any,
-      components: [
-        {
-          componentName: report.componentName,
-          qty: dto.issuedQty,
-          source: 'RM_VSMART',
-        },
-      ] as any,
-      remarks: `Issued from RM/V-Smart by ${dto.issuedByName} on ${dto.issuedAt}. Stock TX: ${dto.stockTransactionId}`,
-    });
-    await issueRepo.save(componentIssue);
-
-    report.componentsIssued = true;
-    report.componentsIssuedAt = new Date(dto.issuedAt);
-    report.componentsIssuedById = 'RM_SYSTEM';
-    report.status = ReportStatus.COMPONENTS_ISSUED;
-    await this.reportsRepo.save(report);
-
     this.workflowService.emitStatusChange(
-      report,
-      ReportStatus.COMPONENTS_ISSUED,
+      outcome.report,
+      ReportStatus.APPROVED,
       {
         id: 'RM_SYSTEM',
         name: dto.issuedByName,
         role: Role.STORE_MANAGER,
       } as any,
       'Components Issued',
-      `Issued from RM/V-Smart by ${dto.issuedByName} on ${dto.issuedAt}. Stock TX: ${dto.stockTransactionId}`,
+      issueNote,
     );
 
     return {

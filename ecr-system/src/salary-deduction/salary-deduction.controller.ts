@@ -28,7 +28,7 @@ export class SalaryDeductionController {
   }
 
   @Get('report/:reportId')
-  @Roles(Role.SENIOR_MANAGER, Role.GENERAL_MANAGER, Role.ADMIN, Role.INSPECTOR)
+  @Roles(Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.GENERAL_MANAGER, Role.ADMIN, Role.INSPECTOR)
   async getByReport(@Param('reportId') reportId: string) {
     return this.deductionService.getByReport(reportId);
   }
