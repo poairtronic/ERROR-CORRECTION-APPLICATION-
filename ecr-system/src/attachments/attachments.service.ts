@@ -1,4 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
+import { ReportStatus, FlowType } from '../common/enums/report-status.enum';
+import { Role } from '../common/enums/role.enum';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { existsSync, mkdirSync, writeFileSync, unlinkSync, createReadStream, ReadStream } from 'fs';
@@ -34,6 +36,7 @@ export class AttachmentsService {
     reportId: string,
     file: Express.Multer.File,
     userId?: string,
+    userRole?: string,
   ): Promise<ReportAttachment> {
     if (!file) {
       throw new BadRequestException('No file provided');
@@ -53,6 +56,12 @@ export class AttachmentsService {
     const report = await this.reportRepo.findOne({ where: { id: reportId } });
     if (!report) {
       throw new NotFoundException(`Defect report with ID ${reportId} not found`);
+    }
+
+    if (userRole?.toUpperCase() === Role.SENIOR_APPROVER) {
+      if (report.flowType !== FlowType.TYPE_2 || report.status !== ReportStatus.PENDING_SENIOR_APPROVAL) {
+        throw new ForbiddenException('Senior Approver can only modify attachments on TYPE_2 reports pending senior approval');
+      }
     }
 
     // Check existing count (max 10 attachments)
@@ -154,7 +163,17 @@ export class AttachmentsService {
     return { stream, mimeType: attachment.mimeType, fileName: attachment.fileName };
   }
 
-  async deleteAttachment(reportId: string, attachmentId: string): Promise<{ success: boolean; message: string }> {
+  async deleteAttachment(reportId: string, attachmentId: string, userRole?: string): Promise<{ success: boolean; message: string }> {
+    if (userRole?.toUpperCase() === Role.SENIOR_APPROVER) {
+      const report = await this.reportRepo.findOne({ where: { id: reportId } });
+      if (!report) {
+        throw new NotFoundException(`Defect report with ID ${reportId} not found`);
+      }
+      if (report.flowType !== FlowType.TYPE_2 || report.status !== ReportStatus.PENDING_SENIOR_APPROVAL) {
+        throw new ForbiddenException('Senior Approver can only modify attachments on TYPE_2 reports pending senior approval');
+      }
+    }
+
     const attachment = await this.attachmentRepo.findOne({
       where: { id: attachmentId, reportId },
     });

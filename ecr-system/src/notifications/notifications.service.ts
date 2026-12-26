@@ -140,6 +140,7 @@ export class NotificationsService {
     if (
       roleUpper === Role.ACCOUNTS ||
       roleUpper === Role.SENIOR_MANAGER ||
+      roleUpper === Role.SENIOR_APPROVER ||
       roleUpper === Role.GENERAL_MANAGER ||
       roleUpper === Role.STORE_MANAGER ||
       roleUpper === Role.INSPECTOR

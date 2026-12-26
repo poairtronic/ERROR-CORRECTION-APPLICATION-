@@ -69,6 +69,7 @@ function flattenReports(reports, vendors = [], operators = []) {
     'Responsible Party': resolveResponsibleParty(r.inspectionDetail?.responsibleParty),
     'Responsible Party Name': resolveResponsiblePartyName(r, vendors, operators),
     'Stage of Failure': r.rejectionFailedStage || r.inspectionDetail?.rejectionFailedStage || r.stageOfFailure || '—',
+    'Flow Type': r.flowType || 'TYPE_1',
     'Status': r.status || '—',
     'Total Cost': r.inspectionDetail?.costEstimate || 0,
     'Date': r.createdAt ? formatDate(r.createdAt) : '—'
@@ -80,7 +81,7 @@ function computeSummary(reports) {
   const total = reports.length;
   const open = reports.filter(r => !['CLOSED', 'APPROVED', 'REJECTED'].includes(r?.status)).length;
   const closed = reports.filter(r => r?.status === 'CLOSED').length;
-  const pending = reports.filter(r => ['PENDING_INSPECTION', 'PENDING_ACCOUNTS_REVIEW', 'PENDING_SM_REVIEW', 'PENDING_GM_APPROVAL'].includes(r?.status)).length;
+  const pending = reports.filter(r => ['PENDING_INSPECTION', 'PENDING_ACCOUNTS_REVIEW', 'PENDING_SM_REVIEW', 'PENDING_SENIOR_APPROVAL', 'PENDING_GM_APPROVAL'].includes(r?.status)).length;
   const vendorCases = reports.filter(r => r.inspectionDetail?.responsibleParty === 'VENDOR').length;
   const operatorCases = reports.filter(r => r.inspectionDetail?.responsibleParty === 'OPERATOR').length;
   const totalCost = reports.reduce((sum, r) => sum + (Number(r.inspectionDetail?.costEstimate) || 0), 0);

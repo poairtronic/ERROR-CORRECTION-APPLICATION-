@@ -16,7 +16,8 @@ import { SmReview } from '../sm-review/sm-review.entity';
 import { GmApproval } from '../gm-approval/gm-approval.entity';
 import { AuditLog } from '../audit-log/audit-log.entity';
 import { CreateDefectReportDto } from './dto/create-defect-report.dto';
-import { ReportStatus, RaisedByRole } from '../common/enums/report-status.enum';
+import { ReportStatus, RaisedByRole, FlowType } from '../common/enums/report-status.enum';
+import { AppSettings } from '../app-settings/app-settings.entity';
 import { Role } from '../common/enums/role.enum';
 import { DefectReportsWorkflowService } from './defect-reports-workflow.service';
 import { calculateTotalCost } from './utils/cost-calculator';
@@ -67,6 +68,18 @@ export class DefectReportsMutationService {
     throw new BadRequestException('This role cannot raise a defect report');
   }
 
+  private async getActiveFlowType(manager: EntityManager): Promise<FlowType> {
+    if (typeof manager.getRepository !== 'function') {
+      return FlowType.TYPE_1;
+    }
+    const settingsRepo = manager.getRepository(AppSettings);
+    if (!settingsRepo || typeof settingsRepo.findOne !== 'function') {
+      return FlowType.TYPE_1;
+    }
+    const settings = await settingsRepo.findOne({ where: { id: 1 } });
+    return settings?.activeFlowType === FlowType.TYPE_2 ? FlowType.TYPE_2 : FlowType.TYPE_1;
+  }
+
   async create(dto: CreateDefectReportDto, actor: ActingUser) {
     this.logger.log(`[FLOW_DIAGNOSTICS] Create Report endpoint entered. isDraft: ${dto.isDraft}`);
     const raisedByRole = this.mapRoleToRaisedBy(actor.role);
@@ -109,11 +122,17 @@ export class DefectReportsMutationService {
         const smReviewRepo = manager.getRepository(SmReview);
 
         const reportNumber = await this.generateReportNumber(manager);
+        const activeFlowType = await this.getActiveFlowType(manager);
+
+        if (activeFlowType === FlowType.TYPE_2 && actor.role === Role.SENIOR_MANAGER) {
+          throw new ForbiddenException('Senior Manager shortcut is not available for TYPE_2 reports');
+        }
 
         const report = reportsRepo.create({
           reportNumber,
           raisedById: actor.id,
           raisedByRole,
+          flowType: activeFlowType,
           scOrPoNo: dto.scNo && dto.poNo ? `${dto.scNo} / ${dto.poNo}` : (dto.scOrPoNo || ''),
           scNo: dto.scNo,
           poNo: dto.poNo,
@@ -281,6 +300,13 @@ export class DefectReportsMutationService {
         });
         if (!report) throw new NotFoundException('Defect report not found');
         const raisedByRole = report.raisedByRole;
+        const reportFlowType = report.flowType === FlowType.TYPE_2 ? FlowType.TYPE_2 : FlowType.TYPE_1;
+        if (
+          reportFlowType === FlowType.TYPE_2 &&
+          (actor.role === Role.SENIOR_MANAGER || raisedByRole === RaisedByRole.SENIOR_MANAGER)
+        ) {
+          throw new ForbiddenException('Senior Manager cannot edit or submit TYPE_2 reports via the SM shortcut');
+        }
         if (actor.role !== Role.ADMIN) {
           if (report.status !== ReportStatus.DRAFT && report.status !== ReportStatus.INSPECTOR_DRAFT) {
             throw new BadRequestException('Only draft reports can be updated');

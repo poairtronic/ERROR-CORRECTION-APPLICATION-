@@ -53,11 +53,24 @@ export default function NewReportPage() {
   const isEditMode = !!id;
 
   useEffect(() => {
-    if (user && !['OPERATOR', 'INSPECTOR', 'SENIOR_MANAGER', 'ADMIN'].includes(user.role?.toUpperCase())) {
+    if (!user) return;
+    const roleUpper = user.role?.toUpperCase();
+    if (!['OPERATOR', 'INSPECTOR', 'SENIOR_MANAGER', 'ADMIN'].includes(roleUpper)) {
       toast.error('You do not have permission to raise a defect report.');
       navigate('/reports', { replace: true });
+      return;
     }
-  }, [user, navigate]);
+    if (!isEditMode && roleUpper === 'SENIOR_MANAGER') {
+      api.get('/app-settings')
+        .then(({ data }) => {
+          if (data?.activeFlowType === 'TYPE_2') {
+            toast.error('Senior Managers cannot create reports under Type 2 workflow.');
+            navigate('/reports', { replace: true });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [user, navigate, isEditMode]);
 
   const isSimplifiedInspector = (SIMPLIFIED_WORKFLOW && user?.role === 'INSPECTOR') || user?.role === 'ADMIN';
 

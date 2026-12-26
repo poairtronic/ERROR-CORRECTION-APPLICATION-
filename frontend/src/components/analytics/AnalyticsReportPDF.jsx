@@ -94,7 +94,7 @@ export default function AnalyticsReportPDF({ data }) {
   const statusSummary = useMemo(() => {
     if (!data || !data.kpis) return [];
     const { kpis } = data;
-    const statuses = ['PENDING_INSPECTION', 'PENDING_ACCOUNTS_REVIEW', 'PENDING_SM_REVIEW',
+    const statuses = ['PENDING_INSPECTION', 'PENDING_ACCOUNTS_REVIEW', 'PENDING_SM_REVIEW', 'PENDING_SENIOR_APPROVAL',
       'PENDING_GM_APPROVAL', 'APPROVED', 'REWORK_IN_PROGRESS', 'NEW_PRODUCTION', 'CLOSED', 'REJECTED'];
     const toCamelCase = (str) =>
       str.toLowerCase().replace(/_([a-z])/g, (_, c) => c.toUpperCase());

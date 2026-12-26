@@ -7,6 +7,7 @@ export const STATUS_COLORS = {
   PENDING_ACCOUNTS_REVIEW: 'pending',
   ACCOUNTS_DRAFT: 'draft',
   PENDING_SM_REVIEW: 'review',
+  PENDING_SENIOR_APPROVAL: 'approval',
   PENDING_GM_APPROVAL: 'approval',
   APPROVED: 'approved',
   REJECTED: 'rejected',
@@ -23,6 +24,7 @@ export const STATUS_LABELS = {
   PENDING_ACCOUNTS_REVIEW: 'Pending Accounts Verification',
   ACCOUNTS_DRAFT: 'Saved as draft by accounts team',
   PENDING_SM_REVIEW: 'SM Review',
+  PENDING_SENIOR_APPROVAL: 'Pending Senior Approval',
   PENDING_GM_APPROVAL: 'GM Approval',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
@@ -36,11 +38,17 @@ export const ROLES = [
   'OPERATOR',
   'INSPECTOR',
   'SENIOR_MANAGER',
+  'SENIOR_APPROVER',
   'GENERAL_MANAGER',
   'STORE_MANAGER',
   'ADMIN',
   'ACCOUNTS'
 ];
+
+export const FLOW_LABELS = {
+  TYPE_1: 'Type 1',
+  TYPE_2: 'Type 2',
+};
 
 export function getActiveStages(template, failedStage) {
   if (template === 'OTHERS' || template === 'Others') {

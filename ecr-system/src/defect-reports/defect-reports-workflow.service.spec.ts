@@ -1,5 +1,8 @@
 import { DefectReportsWorkflowService } from './defect-reports-workflow.service';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { DefectReport } from './defect-report.entity';
+import { ComponentIssue } from '../component-issue/component-issue.entity';
+import { AuditLog, AuditActionType } from '../audit-log/audit-log.entity';
 
 describe('DefectReportsWorkflowService', () => {
   let service: DefectReportsWorkflowService;
@@ -121,42 +124,157 @@ describe('DefectReportsWorkflowService', () => {
   });
 
   describe('issueComponents', () => {
-    it('should call componentIssueService.issueComponents before marking componentsIssued', async () => {
+    const validUserId = '11111111-1111-1111-1111-111111111111';
+    const validStoreId = '22222222-2222-2222-2222-222222222222';
+
+    it('should save ComponentIssue, report, and AuditLog in a single transaction without calling componentIssueService', async () => {
       const approvedReport = {
         id: 'rpt-1',
         reportNumber: 'AGIPL-2026-ERR-00001',
         status: 'APPROVED',
-        raisedById: 'user-1',
+        raisedById: validUserId,
         componentName: 'comp-1',
         quantity: 2,
         componentsIssued: false,
       };
 
-      const mockMgrRepo = {
+      const savedIssues: any[] = [];
+      const savedAudits: any[] = [];
+      const savedReports: any[] = [];
+
+      const reportMgrRepo = {
         findOne: jest.fn().mockResolvedValue(approvedReport),
-        save: jest.fn().mockImplementation((entity: any) => Promise.resolve(entity)),
+        save: jest.fn().mockImplementation((entity: any) => {
+          savedReports.push(entity);
+          return Promise.resolve(entity);
+        }),
+        create: jest.fn().mockImplementation((data: any) => data),
+      };
+      const issueMgrRepo = {
+        save: jest.fn().mockImplementation((entity: any) => {
+          const saved = { ...entity, id: 'issue-txn-1' };
+          savedIssues.push(saved);
+          return Promise.resolve(saved);
+        }),
+        create: jest.fn().mockImplementation((data: any) => data),
+      };
+      const auditMgrRepo = {
+        save: jest.fn().mockImplementation((entity: any) => {
+          savedAudits.push(entity);
+          return Promise.resolve(entity);
+        }),
         create: jest.fn().mockImplementation((data: any) => data),
       };
 
       reportsRepo.manager.transaction = jest.fn((fn: any) => fn({
-        getRepository: jest.fn().mockReturnValue(mockMgrRepo),
+        getRepository: jest.fn((entity: any) => {
+          if (entity === DefectReport) return reportMgrRepo;
+          if (entity === ComponentIssue) return issueMgrRepo;
+          if (entity === AuditLog) return auditMgrRepo;
+          return reportMgrRepo;
+        }),
       }));
 
-      const actor = { id: 'sm-1', role: 'STORE_MANAGER' } as any;
+      const actor = { id: validStoreId, role: 'STORE_MANAGER' } as any;
       const result = await service.issueComponents('rpt-1', { remarks: 'Parts issued' }, actor);
 
-      expect(componentIssueService.issueComponents).toHaveBeenCalledWith('sm-1', expect.objectContaining({
+      expect(componentIssueService.issueComponents).not.toHaveBeenCalled();
+      expect(reportMgrRepo.findOne).toHaveBeenCalledWith(expect.objectContaining({
+        lock: { mode: 'pessimistic_write' },
+        relationLoadStrategy: 'query',
+      }));
+      expect(savedIssues).toHaveLength(1);
+      expect(savedIssues[0]).toMatchObject({
         reportId: 'rpt-1',
-        issuedToId: 'user-1',
+        storeManagerId: validStoreId,
+        issuedToId: validUserId,
         components: [{
           componentId: 'comp-1',
           componentName: 'comp-1',
           qty: 2,
+          source: 'ECR_STORE',
         }],
         remarks: 'Parts issued',
-      }));
+      });
+      expect(savedReports).toHaveLength(1);
+      expect(savedAudits).toHaveLength(1);
+      expect(savedAudits[0]).toMatchObject({
+        reportId: 'rpt-1',
+        actorId: validStoreId,
+        actorRole: 'STORE_MANAGER',
+        actionType: AuditActionType.COMPONENT_ISSUED,
+        fromStatus: 'APPROVED',
+        toStatus: 'COMPONENTS_ISSUED',
+      });
       expect(result.componentsIssued).toBe(true);
       expect(result.status).toBe('COMPONENTS_ISSUED');
+      expect(events.emit).toHaveBeenCalledTimes(2);
+      expect(events.emit).toHaveBeenCalledWith('report.status.changed', expect.objectContaining({
+        reportId: 'rpt-1',
+        fromStatus: 'APPROVED',
+        status: 'COMPONENTS_ISSUED',
+      }));
+      expect(events.emit).toHaveBeenCalledWith('component.issued', expect.objectContaining({
+        issueId: 'issue-txn-1',
+        reportId: 'rpt-1',
+        issuedToId: validUserId,
+      }));
+    });
+
+    it('should omit component.issued event for RM intake reports with null raisedById', async () => {
+      const rmReport = {
+        id: 'rpt-rm-1',
+        reportNumber: 'AGIPL-2026-ERR-00002',
+        status: 'APPROVED',
+        raisedById: null,
+        componentName: 'Gauge',
+        quantity: 1,
+        componentsIssued: false,
+      };
+      const savedIssues: any[] = [];
+      const mockRepo = {
+        findOne: jest.fn().mockResolvedValue(rmReport),
+        save: jest.fn().mockImplementation((e: any) => Promise.resolve(e)),
+        create: jest.fn().mockImplementation((d: any) => d),
+      };
+      const issueRepo = {
+        save: jest.fn().mockImplementation((e: any) => {
+          savedIssues.push(e);
+          return Promise.resolve({ ...e, id: 'issue-rm-1' });
+        }),
+        create: jest.fn().mockImplementation((d: any) => d),
+      };
+      reportsRepo.manager.transaction = jest.fn((fn: any) => fn({
+        getRepository: jest.fn((entity: any) => (entity === ComponentIssue ? issueRepo : mockRepo)),
+      }));
+
+      await service.issueComponents('rpt-rm-1', { remarks: 'Issued' }, { id: validStoreId, role: 'STORE_MANAGER' } as any);
+
+      expect(savedIssues[0].issuedToId).toBeNull();
+      expect(events.emit).toHaveBeenCalledTimes(1);
+      expect(events.emit).toHaveBeenCalledWith('report.status.changed', expect.anything());
+      expect(events.emit).not.toHaveBeenCalledWith('component.issued', expect.anything());
+    });
+
+    it('should throw BadRequestException if components were already issued', async () => {
+      const alreadyIssuedReport = {
+        id: 'rpt-1',
+        status: 'APPROVED',
+        componentsIssued: true,
+      };
+      const mockMgrRepo = {
+        findOne: jest.fn().mockResolvedValue(alreadyIssuedReport),
+        save: jest.fn(),
+        create: jest.fn(),
+      };
+      reportsRepo.manager.transaction = jest.fn((fn: any) => fn({
+        getRepository: jest.fn().mockReturnValue(mockMgrRepo),
+      }));
+
+      const actor = { id: validStoreId, role: 'STORE_MANAGER' } as any;
+      await expect(service.issueComponents('rpt-1', { remarks: 'again' }, actor))
+        .rejects
+        .toThrow(BadRequestException);
     });
 
     it('should throw BadRequestException if report is not in APPROVED status', async () => {

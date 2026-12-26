@@ -4,7 +4,7 @@ import { Repository } from 'typeorm';
 import { User } from '../../users/user.entity';
 import { DefectReport } from '../../defect-reports/defect-report.entity';
 import { Role } from '../../common/enums/role.enum';
-import { ReportStatus, NotificationChannel, RaisedByRole } from '../../common/enums/report-status.enum';
+import { ReportStatus, NotificationChannel, RaisedByRole, FlowType } from '../../common/enums/report-status.enum';
 import { NotificationsService } from '../notifications.service';
 import { NotificationEvent } from '../../email/enums/notification-event.enum';
 import { StatusChangedEvent } from './event-interfaces';
@@ -74,6 +74,9 @@ export class StatusNotificationHandler {
   }
 
   async handleAccountsDraft(report: DefectReport, event: StatusChangedEvent, frontendUrl: string, buildEmailSummary: (report: DefectReport, event: StatusChangedEvent) => Promise<Record<string, string>>) {
+    if (report.flowType === FlowType.TYPE_2) {
+      return;
+    }
     const smUsers = await this.usersRepo.find({ where: { role: Role.SENIOR_MANAGER, isActive: true } });
     const summaryTable = await buildEmailSummary(report, event);
 
@@ -101,6 +104,9 @@ export class StatusNotificationHandler {
   }
 
   async handlePendingSmReview(report: DefectReport, event: StatusChangedEvent, frontendUrl: string, buildEmailSummary: (report: DefectReport, event: StatusChangedEvent) => Promise<Record<string, string>>) {
+    if (report.flowType === FlowType.TYPE_2) {
+      return;
+    }
     const smUsers = await this.usersRepo.find({ where: { role: Role.SENIOR_MANAGER, isActive: true } });
     const summaryTable = await buildEmailSummary(report, event);
 
@@ -127,7 +133,37 @@ export class StatusNotificationHandler {
     ));
   }
 
+  async handlePendingSeniorApproval(report: DefectReport, event: StatusChangedEvent, frontendUrl: string, buildEmailSummary: (report: DefectReport, event: StatusChangedEvent) => Promise<Record<string, string>>) {
+    const seniorApprovers = await this.usersRepo.find({ where: { role: Role.SENIOR_APPROVER, isActive: true } });
+    const summaryTable = await buildEmailSummary(report, event);
+
+    await Promise.all(seniorApprovers.map(approver =>
+      this.notificationsService.create({
+        userId: approver.id,
+        userEmail: approver.email,
+        channel: NotificationChannel.APP_AND_EMAIL,
+        type: 'Pending Senior Approval',
+        message: 'Accounts has verified the cost for this report and submitted it for your approval.',
+        event: NotificationEvent.REPORT_UPDATED,
+        subject: `Pending Senior Approval: ${report.reportNumber}`,
+        reportId: report.id,
+        templateData: {
+          title: 'Report Pending Senior Approval',
+          message: 'Accounts has verified the cost for this report and submitted it for your approval.',
+          summaryTable,
+          primaryButton: {
+            text: 'Review & Approve',
+            url: `${frontendUrl}/reports/${report.id}`,
+          },
+        },
+      })
+    ));
+  }
+
   async handlePendingGmApproval(report: DefectReport, event: StatusChangedEvent, frontendUrl: string, buildEmailSummary: (report: DefectReport, event: StatusChangedEvent) => Promise<Record<string, string>>) {
+    if (report.flowType === FlowType.TYPE_2) {
+      return;
+    }
     const gmUsers = await this.usersRepo.find({ where: { role: Role.GENERAL_MANAGER, isActive: true } });
     const summaryTable = await buildEmailSummary(report, event);
 
@@ -155,24 +191,28 @@ export class StatusNotificationHandler {
   }
 
   async handleApproved(report: DefectReport, event: StatusChangedEvent, frontendUrl: string, buildEmailSummary: (report: DefectReport, event: StatusChangedEvent) => Promise<Record<string, string>>, notifyAdmins: (report: DefectReport, type: string, subject: string, message: string, summary: Record<string, string>) => Promise<void>, sendPrivateReportToSm: (report: DefectReport, event: StatusChangedEvent, frontendUrl: string) => Promise<void>) {
+    const isType2 = report.flowType === FlowType.TYPE_2;
     const accountsUsers = await this.usersRepo.find({ where: { role: Role.ACCOUNTS, isActive: true } });
     const storeUsers = await this.usersRepo.find({ where: { role: Role.STORE_MANAGER, isActive: true } });
     const summaryTable = await buildEmailSummary(report, event);
+    const approvalMessage = isType2
+      ? 'A defect report has been approved by the Senior Approver.'
+      : 'A defect report has been fully approved by the General Manager.';
 
-    await Promise.all([
+    const tasks = [
       ...accountsUsers.map(accounts =>
         this.notificationsService.create({
           userId: accounts.id,
           userEmail: accounts.email,
           channel: NotificationChannel.APP_AND_EMAIL,
           type: 'Report Approved',
-          message: 'A defect report has been fully approved by the General Manager.',
+          message: approvalMessage,
           event: NotificationEvent.REPORT_APPROVED,
           subject: `Approved Report: ${report.reportNumber}`,
           reportId: report.id,
           templateData: {
             title: 'Defect Report Approved',
-            message: 'A defect report has been fully approved by the General Manager.',
+            message: approvalMessage,
             summaryTable,
             primaryButton: {
               text: 'View Details',
@@ -202,17 +242,56 @@ export class StatusNotificationHandler {
           },
         })
       ),
-    ]);
+    ];
+
+    if (isType2) {
+      const inspectorId =
+        report.inspectionDetail?.inspectorId ||
+        (report.raisedByRole === RaisedByRole.INSPECTOR ? report.raisedById : null);
+      const uuidRegex = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+      if (inspectorId && uuidRegex.test(inspectorId)) {
+        const inspector = await this.usersRepo.findOne({ where: { id: inspectorId } });
+        if (inspector) {
+          tasks.push(
+            this.notificationsService.create({
+              userId: inspector.id,
+              userEmail: inspector.email,
+              channel: NotificationChannel.APP_AND_EMAIL,
+              type: 'Report Approved',
+              message: approvalMessage,
+              event: NotificationEvent.REPORT_APPROVED,
+              subject: `Approved Report: ${report.reportNumber}`,
+              reportId: report.id,
+              templateData: {
+                title: 'Defect Report Approved',
+                message: approvalMessage,
+                summaryTable,
+                primaryButton: {
+                  text: 'View Details',
+                  url: `${frontendUrl}/reports/${report.id}`,
+                },
+              },
+            }),
+          );
+        }
+      }
+    }
+
+    await Promise.all(tasks);
 
     await notifyAdmins(
       report,
       'Report Approved',
       `Approved Report: ${report.reportNumber}`,
-      `Defect report ${report.reportNumber} has been fully approved by the General Manager.`,
+      isType2
+        ? `Defect report ${report.reportNumber} has been approved by the Senior Approver.`
+        : `Defect report ${report.reportNumber} has been fully approved by the General Manager.`,
       summaryTable,
     );
 
-    await sendPrivateReportToSm(report, event, frontendUrl);
+    if (!isType2) {
+      await sendPrivateReportToSm(report, event, frontendUrl);
+    }
   }
 
   async handleComponentsIssued(report: DefectReport, event: StatusChangedEvent, frontendUrl: string, buildEmailSummary: (report: DefectReport, event: StatusChangedEvent) => Promise<Record<string, string>>, notifyAdmins: (report: DefectReport, type: string, subject: string, message: string, summary: Record<string, string>) => Promise<void>) {
@@ -307,7 +386,9 @@ export class StatusNotificationHandler {
       summaryTable,
     );
 
-    await sendPrivateReportToSm(report, event, frontendUrl);
+    if (report.flowType !== FlowType.TYPE_2) {
+      await sendPrivateReportToSm(report, event, frontendUrl);
+    }
   }
 
   async sendPrivateReportToSm(report: DefectReport, event: StatusChangedEvent, frontendUrl: string) {

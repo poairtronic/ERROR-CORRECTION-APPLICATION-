@@ -26,7 +26,7 @@ export class AttachmentsController {
 
   @Post(':reportId/attachments')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.INSPECTOR, Role.OPERATOR, Role.SENIOR_MANAGER, Role.ADMIN)
+  @Roles(Role.INSPECTOR, Role.OPERATOR, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.ADMIN)
   @UseInterceptors(
     FileInterceptor('file', {
       limits: {
@@ -57,7 +57,7 @@ export class AttachmentsController {
       throw new BadRequestException('No file provided or file upload failed');
     }
     const userId = user?.id || user?.sub;
-    return this.attachmentsService.uploadAttachment(reportId, file, userId);
+    return this.attachmentsService.uploadAttachment(reportId, file, userId, user?.role);
   }
 
   @Get(':reportId/attachments')
@@ -87,12 +87,13 @@ export class AttachmentsController {
 
   @Delete(':reportId/attachments/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.INSPECTOR, Role.OPERATOR, Role.SENIOR_MANAGER, Role.ADMIN)
+  @Roles(Role.INSPECTOR, Role.OPERATOR, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.ADMIN)
   async deleteAttachment(
     @Param('reportId') reportId: string,
     @Param('id') attachmentId: string,
+    @CurrentUser() user: any,
   ) {
-    return this.attachmentsService.deleteAttachment(reportId, attachmentId);
+    return this.attachmentsService.deleteAttachment(reportId, attachmentId, user?.role);
   }
 }
 

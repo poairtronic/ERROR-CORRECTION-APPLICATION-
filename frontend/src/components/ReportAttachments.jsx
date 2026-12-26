@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/apiClient';
 import { toast } from 'react-hot-toast';
@@ -8,7 +9,8 @@ import {
   FiImage, 
   FiFile, 
   FiTrash2, 
-  FiExternalLink 
+  FiExternalLink,
+  FiUploadCloud,
 } from 'react-icons/fi';
 
 function formatBytes(bytes) {
@@ -29,10 +31,17 @@ function getFileIcon(fileType, mimeType) {
   return <FiFile style={{ color: '#8b5cf6', fontSize: 20 }} />;
 }
 
-export default function ReportAttachments({ reportId }) {
+export default function ReportAttachments({ reportId, reportFlowType, reportStatus }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const isAdmin = user?.role === 'ADMIN';
+  const fileInputRef = useRef(null);
+  const role = user?.role?.toUpperCase();
+  const isAdmin = role === 'ADMIN';
+  const canSeniorApproverMutate =
+    role === 'SENIOR_APPROVER' &&
+    reportFlowType === 'TYPE_2' &&
+    reportStatus === 'PENDING_SENIOR_APPROVAL';
+  const canDelete = isAdmin || canSeniorApproverMutate;
 
   // Fetch attachments list
   const { data: attachments = [], isLoading } = useQuery({
@@ -43,6 +52,24 @@ export default function ReportAttachments({ reportId }) {
       return res.data || [];
     },
     enabled: !!reportId,
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: async (file) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await api.post(`/defect-reports/${reportId}/attachments`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return res.data;
+    },
+    onSuccess: () => {
+      toast.success('Attachment uploaded successfully');
+      queryClient.invalidateQueries({ queryKey: ['report-attachments', reportId] });
+    },
+    onError: (err) => {
+      toast.error(err.response?.data?.message || 'Failed to upload attachment');
+    },
   });
 
   // Admin delete mutation
@@ -72,6 +99,30 @@ export default function ReportAttachments({ reportId }) {
           <FiPaperclip />
           <span>Attachments & Documents ({attachments.length})</span>
         </div>
+        {canSeniorApproverMutate && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              style={{ display: 'none' }}
+              accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,application/pdf,image/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) uploadMutation.mutate(file);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={uploadMutation.isPending}
+              onClick={() => fileInputRef.current?.click()}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <FiUploadCloud /> {uploadMutation.isPending ? 'Uploading…' : 'Upload Attachment'}
+            </button>
+          </>
+        )}
       </div>
 
       {/* Attachments List */}
@@ -120,7 +171,7 @@ export default function ReportAttachments({ reportId }) {
                 >
                   <FiExternalLink /> View
                 </button>
-                {isAdmin && (
+                {canDelete && (
                   <button
                     type="button"
                     onClick={() => {

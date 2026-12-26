@@ -17,6 +17,7 @@ import { ReportSequence } from './report-sequence.entity';
 import { InspectionDetail } from '../inspection/inspection-detail.entity';
 import { SmReview } from '../sm-review/sm-review.entity';
 import { GmApproval } from '../gm-approval/gm-approval.entity';
+import { SeniorApproval } from '../senior-approval/senior-approval.entity';
 import { AuditLog } from '../audit-log/audit-log.entity';
 import { SalaryDeduction } from '../salary-deduction/salary-deduction.entity';
 import { VendorFaultLog } from '../vendor-fault/vendor-fault-log.entity';
@@ -28,7 +29,8 @@ import { CreateDefectReportDto } from './dto/create-defect-report.dto';
 import { InspectReportDto } from './dto/inspect-report.dto';
 import { SmReviewDto } from './dto/sm-review.dto';
 import { GmApproveDto } from './dto/gm-approve.dto';
-import { ReportStatus, RaisedByRole } from '../common/enums/report-status.enum';
+import { SeniorApproveDto } from './dto/senior-approve.dto';
+import { ReportStatus, RaisedByRole, FlowType } from '../common/enums/report-status.enum';
 import { Role } from '../common/enums/role.enum';
 import { DefectReportsWorkflowService } from './defect-reports-workflow.service';
 import { DefectReportsImageService } from './defect-reports-image.service';
@@ -145,6 +147,16 @@ export class DefectReportsService implements OnModuleInit, OnApplicationShutdown
       }
     }
 
+    if (report.flowType === FlowType.TYPE_2) {
+      const seniorApprovalRepo = this.reportsRepo.manager?.getRepository?.(SeniorApproval);
+      if (seniorApprovalRepo && typeof seniorApprovalRepo.findOne === 'function') {
+        (report as any).seniorApproval = await seniorApprovalRepo.findOne({
+          where: { reportId: report.id },
+          relations: ['approver'],
+        });
+      }
+    }
+
     return report;
   }
 
@@ -195,6 +207,22 @@ export class DefectReportsService implements OnModuleInit, OnApplicationShutdown
 
   async gmApprove(reportId: string, dto: GmApproveDto, actor: ActingUser) {
     return this.workflowService.gmApprove(reportId, dto, actor);
+  }
+
+  async seniorApprove(reportId: string, dto: SeniorApproveDto, actor: ActingUser) {
+    return this.workflowService.seniorApprove(reportId, dto, actor);
+  }
+
+  async getSeniorApproval(reportId: string) {
+    const report = await this.reportsRepo.findOne({ where: { id: reportId } });
+    if (!report) throw new NotFoundException('Defect report not found');
+    const seniorApprovalRepo = this.reportsRepo.manager.getRepository(SeniorApproval);
+    const approval = await seniorApprovalRepo.findOne({
+      where: { reportId },
+      relations: ['approver'],
+    });
+    if (!approval) throw new NotFoundException('Senior approval record not found');
+    return approval;
   }
 
   async editField(reportId: string, field: string, newValue: string, actor: ActingUser) {

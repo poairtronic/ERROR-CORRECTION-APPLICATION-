@@ -62,6 +62,7 @@ export class AnalyticsService {
       let pendingInspect = 0;
       let pendingAccounts = 0;
       let pendingSm = 0;
+      let pendingSeniorApproval = 0;
       let pendingGm = 0;
       let pendingStore = 0;
 
@@ -90,6 +91,8 @@ export class AnalyticsService {
           pendingAccounts += count;
         } else if (status === ReportStatus.PENDING_SM_REVIEW) {
           pendingSm += count;
+        } else if (status === ReportStatus.PENDING_SENIOR_APPROVAL) {
+          pendingSeniorApproval += count;
         } else if (status === ReportStatus.PENDING_GM_APPROVAL) {
           pendingGm += count;
         } else if (status === ReportStatus.APPROVED && !componentsIssued) {
@@ -108,6 +111,7 @@ export class AnalyticsService {
         pendingInspect,
         pendingAccounts,
         pendingSm,
+        pendingSeniorApproval,
         pendingGm,
         pendingStore,
         totalCost: costs?.totalCost ? parseFloat(costs.totalCost) : 0,
@@ -254,6 +258,7 @@ export class AnalyticsService {
               ReportStatus.PENDING_ACCOUNTS_REVIEW,
               ReportStatus.ACCOUNTS_DRAFT,
               ReportStatus.PENDING_SM_REVIEW,
+              ReportStatus.PENDING_SENIOR_APPROVAL,
               ReportStatus.PENDING_GM_APPROVAL,
               ReportStatus.APPROVED
             ]
@@ -266,6 +271,7 @@ export class AnalyticsService {
       let pendingInspect = 0;
       let pendingAccounts = 0;
       let pendingSm = 0;
+      let pendingSeniorApproval = 0;
       let pendingGm = 0;
       let pendingStore = 0;
 
@@ -280,6 +286,8 @@ export class AnalyticsService {
           pendingAccounts += count;
         } else if (status === ReportStatus.PENDING_SM_REVIEW) {
           pendingSm += count;
+        } else if (status === ReportStatus.PENDING_SENIOR_APPROVAL) {
+          pendingSeniorApproval += count;
         } else if (status === ReportStatus.PENDING_GM_APPROVAL) {
           pendingGm += count;
         } else if (status === ReportStatus.APPROVED && !componentsIssued) {
@@ -292,6 +300,7 @@ export class AnalyticsService {
         inspectionQueue: pendingInspect,
         accountsQueue: pendingAccounts,
         smQueue: pendingSm,
+        seniorApprovalQueue: pendingSeniorApproval,
         gmQueue: pendingGm,
         storeQueue: pendingStore
       };

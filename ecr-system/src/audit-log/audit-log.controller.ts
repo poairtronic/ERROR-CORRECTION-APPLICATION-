@@ -14,7 +14,7 @@ import { AuditLogService, AuditLogFilterDto } from './audit-log.service';
 
 @Controller(['audit-logs', 'audit'])
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER)
+@Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER)
 export class AuditLogController {
   constructor(private readonly auditLogService: AuditLogService) {}
 

@@ -5,6 +5,7 @@ export enum ReportStatus {
   PENDING_ACCOUNTS_REVIEW = 'PENDING_ACCOUNTS_REVIEW',
   ACCOUNTS_DRAFT = 'ACCOUNTS_DRAFT',
   PENDING_SM_REVIEW = 'PENDING_SM_REVIEW',
+  PENDING_SENIOR_APPROVAL = 'PENDING_SENIOR_APPROVAL',
   PENDING_GM_APPROVAL = 'PENDING_GM_APPROVAL',
   APPROVED = 'APPROVED',
   REJECTED = 'REJECTED',
@@ -51,6 +52,11 @@ export enum NotificationChannel {
   EMAIL = 'EMAIL',
   APP = 'APP',
   APP_AND_EMAIL = 'APP_AND_EMAIL',
+}
+
+export enum FlowType {
+  TYPE_1 = 'TYPE_1',
+  TYPE_2 = 'TYPE_2',
 }
 
 export enum NotificationStatus {
