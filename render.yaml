@@ -17,7 +17,11 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: EMAIL_PRIMARY_PROVIDER
+        value: gas
       - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_FROM_NAME
         sync: false
       - key: GMAIL_APP_PASSWORD
         sync: false
@@ -25,9 +29,43 @@ services:
         sync: false
       - key: GMAIL_SCRIPT_TOKEN
         sync: false
+      - key: GAS_REQUEST_TIMEOUT_MS
+        sync: false
       - key: RM_API_URL
         value: https://v-smart-backend.onrender.com
       - key: RM_INTERNAL_SECRET
         sync: false
+      - key: ECR_INTERNAL_SECRET
+        sync: false
       - key: EMAIL_QUEUE_CRON
         value: "0 */4 * * *"
+      - key: EMAIL_STUCK_THRESHOLD_MS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: JWT_EXPIRES_IN
+        sync: false
+      - key: DB_SSL_REJECT_UNAUTHORIZED
+        sync: false
+      - key: DB_POOL_MAX
+        sync: false
+      - key: DB_POOL_IDLE_TIMEOUT_MS
+        sync: false
+      - key: DB_POOL_CONN_TIMEOUT_MS
+        sync: false
+      - key: SLOW_EMAIL_THRESHOLD_MS
+        sync: false
+      - key: SLOW_QUERY_THRESHOLD_MS
+        sync: false
+      - key: SLOW_API_THRESHOLD_MS
+        sync: false
+      - key: SLOW_NOTIFICATION_THRESHOLD_MS
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: VITE_API_BASE
+        sync: false
