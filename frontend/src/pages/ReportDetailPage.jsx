@@ -817,12 +817,13 @@ export default function ReportDetailPage() {
                 ['Responsible Party', report.inspectionDetail?.responsibleParty ? (
                   report.inspectionDetail.responsibleParty === 'INLINE_QUALITY' ? 'Inline Quality'
                   : report.inspectionDetail.responsibleParty === 'VENDOR_QUALITY' ? 'Vendor Quality'
+                  : report.inspectionDetail.responsibleParty === 'DESIGN_TEAM' ? 'Design Team'
                   : report.inspectionDetail.responsibleParty
                 ) : '—', 'responsibleParty'],
                 ['Operator / Vendor / Customer / Material / Quality Details', report.inspectionDetail?.responsibleId ? (
                   report.inspectionDetail.responsibleParty === 'OPERATOR' 
                     ? (operators.find(o => o.id === report.inspectionDetail.responsibleId)?.name || report.inspectionDetail.responsibleId)
-                    : (['CUSTOMER', 'MATERIAL', 'INLINE_QUALITY', 'VENDOR_QUALITY'].includes(report.inspectionDetail.responsibleParty))
+                    : (['CUSTOMER', 'MATERIAL', 'INLINE_QUALITY', 'VENDOR_QUALITY', 'DESIGN_TEAM'].includes(report.inspectionDetail.responsibleParty))
                       ? report.inspectionDetail.responsibleId
                       : (vendors.find(v => v.id === report.inspectionDetail.responsibleId)?.name || report.inspectionDetail.responsibleId)
                 ) : '—', 'responsibleId'],
@@ -868,15 +869,15 @@ export default function ReportDetailPage() {
                               const failedStage = report.rejectionFailedStage || report.inspectionDetail?.rejectionFailedStage || report.stageOfFailure;
                               const stages = PROCESS_TEMPLATES[template] || [];
                               const idx = stages.indexOf(failedStage);
-                              const activeStages = (template === 'OTHERS' || template === 'Others')
-                                ? (Object.keys(currentCosts).length > 0 ? Object.keys(currentCosts) : [failedStage || 'Others'])
-                                : (idx !== -1 ? stages.slice(0, idx + 1) : []);
                               let currentCosts = {};
                               try {
                                 currentCosts = JSON.parse(editValue || '{}');
                               } catch (e) {
                                 console.warn('Failed to parse editValue:', e);
                               }
+                              const activeStages = (template === 'OTHERS' || template === 'Others')
+                                ? (Object.keys(currentCosts).length > 0 ? Object.keys(currentCosts) : [failedStage || 'Others'])
+                                : (idx !== -1 ? stages.slice(0, idx + 1) : []);
                               
                               return (
                                 <>
@@ -990,6 +991,8 @@ export default function ReportDetailPage() {
                         ? report.inspectionDetail?.otherCost
                         : fieldKey === 'costRemarks'
                         ? report.inspectionDetail?.costRemarks
+                        : fieldKey === 'responsibleId'
+                        ? report.inspectionDetail?.responsibleId
                         : fieldKey === 'rejectionStageCosts'
                         ? JSON.stringify(report.rejectionStageCosts || report.inspectionDetail?.rejectionStageCosts || {})
                         : value === '—' ? '' : value;
@@ -1408,6 +1411,7 @@ export default function ReportDetailPage() {
                   <option value="MATERIAL">Material</option>
                   <option value="INLINE_QUALITY">Inline Quality</option>
                   <option value="VENDOR_QUALITY">Vendor Quality</option>
+                  <option value="DESIGN_TEAM">Design Team</option>
                 </select>
               </div>
               {inspectData.responsibleParty === 'OPERATOR' && (
@@ -1505,6 +1509,25 @@ export default function ReportDetailPage() {
                       });
                     }}
                     placeholder="Enter vendor quality details..."
+                    required
+                  />
+                </div>
+              )}
+              {inspectData.responsibleParty === 'DESIGN_TEAM' && (
+                <div className="form-group">
+                  <label>Design Team Details *</label>
+                  <input 
+                    type="text" 
+                    value={inspectData.responsibleName || ''} 
+                    onChange={e => {
+                      const val = e.target.value;
+                      setInspectData({
+                        ...inspectData,
+                        responsibleName: val,
+                        responsibleId: val
+                      });
+                    }}
+                    placeholder="Enter design team details..."
                     required
                   />
                 </div>

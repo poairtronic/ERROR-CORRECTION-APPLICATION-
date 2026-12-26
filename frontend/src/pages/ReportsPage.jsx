@@ -157,7 +157,7 @@ export default function ReportsPage() {
     });
   }, []);
 
-  const handleExport = useCallback(({ format, options }) => {
+  const handleExport = useCallback(({ format }) => {
     setExportModalOpen(false);
     setTimeout(() => {
       if (format === 'excel') {
