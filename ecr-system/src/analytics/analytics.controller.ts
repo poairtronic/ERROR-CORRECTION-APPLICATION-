@@ -62,4 +62,11 @@ export class AnalyticsController {
   @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER)
   getSlaMetrics() {
     return this.analyticsService.getSlaMetrics();
-  }}
+  }
+
+  @Get('detailed-breakdown')
+  @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.ACCOUNTS, Role.INSPECTOR)
+  getDetailedBreakdown() {
+    return this.analyticsService.getDetailedBreakdown();
+  }
+}

@@ -30,7 +30,7 @@ const EnterpriseKpiCard = memo(({ title, value, prefix = '', suffix = '', desc, 
         {trend && (
           <div className={trend === 'up' ? 'trend-up' : trend === 'down' ? 'trend-down' : 'trend-neutral'}>
             {trend === 'up' ? <FiTrendingUp /> : trend === 'down' ? <FiTrendingDown /> : <FiMinus />}
-            <span>{trendValue}%</span>
+            <span>{typeof trendValue === 'number' ? `${trendValue}%` : trendValue}</span>
           </div>
         )}
       </div>

@@ -24,6 +24,7 @@ describe('AnalyticsService', () => {
       groupBy: jest.fn().mockReturnThis(),
       addGroupBy: jest.fn().mockReturnThis(),
       orderBy: jest.fn().mockReturnThis(),
+      leftJoin: jest.fn().mockReturnThis(),
       leftJoinAndSelect: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
       getRawMany: jest.fn().mockResolvedValue([
@@ -86,5 +87,32 @@ describe('AnalyticsService', () => {
     mockInspectRepo.getRawMany.mockResolvedValueOnce([{ material: 'OHNS', defects: '8', cost: '6126' }]);
     const result = await service.getMaterialIntelligence();
     expect(result).toEqual([{ material: 'OHNS', defects: '8', cost: '6126' }]);
+  });
+
+  it('should return detailed monthly and responsibility breakdown', async () => {
+    mockReportsRepo.getRawMany
+      .mockResolvedValueOnce([
+        { month: '2026-12', party: 'VENDOR', count: '3', closed: '1', rejected: '0', totalCost: '1500', totalLoss: '200' },
+        { month: '2026-12', party: 'OPERATOR', count: '1', closed: '0', rejected: '0', totalCost: '500', totalLoss: '0' },
+      ])
+      .mockResolvedValueOnce([
+        { party: 'VENDOR', count: '3', closed: '1', rejected: '0', totalCost: '1500', totalLoss: '200' },
+        { party: 'OPERATOR', count: '1', closed: '0', rejected: '0', totalCost: '500', totalLoss: '0' },
+      ])
+      .mockResolvedValueOnce([{ component: 'AIR RING GAUGE', defects: '4', totalCost: '2000' }])
+      .mockResolvedValueOnce([{ errorType: 'Crack', defects: '2', totalCost: '1200' }])
+      .mockResolvedValueOnce([{ stage: 'OP10_TURNING', defects: '3', totalCost: '1500' }]);
+    mockInspectRepo.getRawMany.mockResolvedValueOnce([
+      { party: 'VENDOR', name: 'SMK', defects: '3', closed: '1', totalCost: '1500', totalLoss: '200' },
+    ]);
+
+    const result = await service.getDetailedBreakdown();
+    expect(result.monthlyBreakdown).toHaveLength(1);
+    expect(result.monthlyBreakdown[0].total).toBe(4);
+    expect(result.monthlyBreakdown[0].VENDOR).toBe(3);
+    expect(result.monthlyBreakdown[0].OPERATOR).toBe(1);
+    expect(result.responsibilityBreakdown[0].percentage).toBe(75);
+    expect(result.entityBreakdown[0].name).toBe('SMK');
+    expect(result.componentBreakdown[0].name).toBe('AIR RING GAUGE');
   });
 });

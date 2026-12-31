@@ -1,7 +1,7 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/apiClient';
-import { FiActivity, FiDollarSign, FiClock, FiAlertTriangle, FiRefreshCw, FiCalendar, FiDownload } from 'react-icons/fi';
+import { FiActivity, FiDollarSign, FiClock, FiAlertTriangle, FiRefreshCw, FiCalendar, FiDownload, FiGrid, FiUsers, FiLayers } from 'react-icons/fi';
 import EnterpriseKpiCard from '../components/analytics/EnterpriseKpiCard';
 import TrendChartWidget from '../components/analytics/TrendChartWidget';
 import ReportStatusWidget from '../components/analytics/ReportStatusWidget';
@@ -9,6 +9,7 @@ import WorkflowAnalyticsWidget from '../components/analytics/WorkflowAnalyticsWi
 import IntelligenceGridWidget from '../components/analytics/IntelligenceGridWidget';
 import IntegratedAuditLog from '../components/analytics/IntegratedAuditLog';
 import InsightsListWidget from '../components/analytics/InsightsListWidget';
+import { MonthlyAnalysisView, ResponsibilityBreakdownView, DefectPatternsView } from '../components/analytics/DetailedAnalyticsSection';
 import ExportCenterModal from '../components/export/ExportCenterModal';
 import { exportToExcel } from '../services/excelExportService';
 import { exportToPDF } from '../services/pdfExportService';
@@ -21,10 +22,14 @@ export default function EnterpriseAnalytics() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
 
+  const historyTableRef = useRef(null);
+  const [activeTab, setActiveTab] = useState('overview');
   const [selectedComponent, setSelectedComponent] = useState('');
   const [selectedErrorType, setSelectedErrorType] = useState('');
   const [selectedVendor, setSelectedVendor] = useState('');
   const [selectedOperator, setSelectedOperator] = useState('');
+  const [selectedParty, setSelectedParty] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [selectedStage, setSelectedStage] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -38,6 +43,7 @@ export default function EnterpriseAnalytics() {
   const { data: vendorData } = useQuery({ queryKey: ['analytics', 'vendor'], queryFn: async () => (await api.get('/analytics/vendor-intelligence')).data, staleTime: 30000 });
   const { data: operatorData } = useQuery({ queryKey: ['analytics', 'operator'], queryFn: async () => (await api.get('/analytics/operator-intelligence')).data, staleTime: 30000 });
   const { data: materialData } = useQuery({ queryKey: ['analytics', 'material'], queryFn: async () => (await api.get('/analytics/material-intelligence')).data, staleTime: 30000 });
+  const { data: detailedData } = useQuery({ queryKey: ['analytics', 'detailed-breakdown'], queryFn: async () => (await api.get('/analytics/detailed-breakdown')).data, staleTime: 30000 });
 
   const { data: reports = [] } = useQuery({ queryKey: ['analytics', 'reports-list'], queryFn: async () => (await api.get('/defect-reports')).data || [], staleTime: 30000 });
   const { data: components = [] } = useQuery({ queryKey: ['components'], queryFn: async () => (await api.get('/master-data/components')).data || [], staleTime: 60000 });
@@ -97,6 +103,19 @@ export default function EnterpriseAnalytics() {
           return false;
         }
       }
+      if (selectedParty) {
+        const party = report.inspectionDetail?.responsibleParty || 'UNASSIGNED';
+        if (selectedParty === 'OTHERS') {
+          if (['VENDOR', 'OPERATOR', 'MATERIAL'].includes(party)) return false;
+        } else if (party !== selectedParty) {
+          return false;
+        }
+      }
+      if (selectedMonth) {
+        const d = new Date(report.createdAt);
+        const ym = Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        if (ym !== selectedMonth) return false;
+      }
       if (selectedStage) {
         const stage = report.rejectionFailedStage || report.inspectionDetail?.rejectionFailedStage || report.stageOfFailure;
         if (stage !== selectedStage) return false;
@@ -115,10 +134,12 @@ export default function EnterpriseAnalytics() {
       }
       return true;
     });
-  }, [reports, searchQuery, selectedComponent, selectedErrorType, selectedVendor, selectedOperator, selectedStage, startDate, endDate, vendors, operators]);
+  }, [reports, searchQuery, selectedComponent, selectedErrorType, selectedVendor, selectedOperator, selectedParty, selectedMonth, selectedStage, startDate, endDate, vendors, operators]);
 
   const tableFilters = useMemo(() => ({
     search: searchQuery,
+    month: selectedMonth,
+    responsibleParty: selectedParty,
     component: selectedComponent,
     vendor: selectedVendor,
     operator: selectedOperator,
@@ -126,7 +147,38 @@ export default function EnterpriseAnalytics() {
     stage: selectedStage,
     startDate,
     endDate,
-  }), [searchQuery, selectedComponent, selectedVendor, selectedOperator, selectedErrorType, selectedStage, startDate, endDate]);
+  }), [searchQuery, selectedMonth, selectedParty, selectedComponent, selectedVendor, selectedOperator, selectedErrorType, selectedStage, startDate, endDate]);
+
+  const scrollToHistory = useCallback(() => {
+    setTimeout(() => {
+      historyTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  }, []);
+
+  const handleFilterMonth = useCallback((ym) => {
+    setSelectedMonth(ym);
+    setStartDate('');
+    setEndDate('');
+    scrollToHistory();
+  }, [scrollToHistory]);
+
+  const handleFilterParty = useCallback((party, name) => {
+    setSelectedParty(party);
+    if (party === 'VENDOR') {
+      setSelectedVendor(name || '');
+      setSelectedOperator('');
+      setSearchQuery('');
+    } else if (party === 'OPERATOR') {
+      setSelectedOperator(name || '');
+      setSelectedVendor('');
+      setSearchQuery('');
+    } else {
+      setSelectedVendor('');
+      setSelectedOperator('');
+      setSearchQuery(name && name !== 'Unassigned' ? name : '');
+    }
+    scrollToHistory();
+  }, [scrollToHistory]);
 
   const handleTableExport = useCallback(({ format }) => {
     setExportModalOpen(false);
@@ -165,73 +217,141 @@ export default function EnterpriseAnalytics() {
           </div>
         ) : (
           <div className="dashboard-grid">
-
-            {/* Top KPI Row */}
-            <div className="col-span-12" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '8px' }}>
-              <EnterpriseKpiCard
-                title="Total Defects" value={kpis?.totalReports} desc={`${kpis?.openReports} Open / ${kpis?.closedReports} Closed`}
-                icon={FiActivity} color="#3b82f6" delay={0} onClick={() => navigate('/reports')}
-              />
-              <EnterpriseKpiCard
-                title="Financial Impact" value={formatCurrency(kpis?.totalCost)} desc={`Rework Loss: ${formatCurrency(kpis?.totalLoss)}`}
-                icon={FiDollarSign} color="#f43f5e" delay={100}
-              />
-              <EnterpriseKpiCard
-                title="SLA Compliance" value={slaData?.averageResolutionDays} suffix="Days" desc="Average Resolution Time"
-                icon={FiClock} color="#10b981" trend={parseFloat(slaData?.averageResolutionDays) > 5 ? 'down' : 'up'} trendValue={parseFloat(slaData?.averageResolutionDays) > 5 ? 'Warning' : 'Good'} delay={200}
-              />
-              <EnterpriseKpiCard
-                title="Vendor Attributed" value={kpis?.vendorCases} desc="Cases caused by external vendors"
-                icon={FiAlertTriangle} color="#8b5cf6" delay={300}
-              />
+            {/* Section Navigation Tabs */}
+            <div className="col-span-12" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '4px', padding: '6px', borderRadius: '12px', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+              {[
+                { id: 'overview', label: 'Executive Overview', icon: FiGrid },
+                { id: 'monthly', label: 'Month-Wise Analysis', icon: FiCalendar },
+                { id: 'responsibility', label: 'Vendor / Operator & Others', icon: FiUsers },
+                { id: 'patterns', label: 'Defect Patterns', icon: FiLayers },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      transition: 'all 0.2s ease',
+                      backgroundColor: isActive ? 'var(--primary)' : 'transparent',
+                      color: isActive ? '#ffffff' : '#9ca3af',
+                    }}
+                  >
+                    <Icon size={14} /> {tab.label}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Main Charts Row */}
-            <div className="col-span-8" style={{ height: '360px' }}>
-              <TrendChartWidget title="Defect Volume Trend" data={trends} color="#3b82f6" delay={400} />
-            </div>
+            {activeTab === 'overview' && (
+              <>
+                {/* Top KPI Row */}
+                <div className="col-span-12" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '8px' }}>
+                  <EnterpriseKpiCard
+                    title="Total Defects" value={kpis?.totalReports} desc={`${kpis?.openReports} Open / ${kpis?.closedReports} Closed`}
+                    icon={FiActivity} color="#3b82f6" delay={0} onClick={() => navigate('/reports')}
+                  />
+                  <EnterpriseKpiCard
+                    title="Financial Impact" value={formatCurrency(kpis?.totalCost)} desc={`Rework Loss: ${formatCurrency(kpis?.totalLoss)}`}
+                    icon={FiDollarSign} color="#f43f5e" delay={100}
+                  />
+                  <EnterpriseKpiCard
+                    title="SLA Compliance" value={slaData?.averageResolutionDays} suffix="Days" desc="Average Resolution Time"
+                    icon={FiClock} color="#10b981" trend={parseFloat(slaData?.averageResolutionDays) > 5 ? 'down' : 'up'} trendValue={parseFloat(slaData?.averageResolutionDays) > 5 ? 'Warning' : 'Good'} delay={200}
+                  />
+                  <EnterpriseKpiCard
+                    title="Vendor Attributed" value={kpis?.vendorCases} desc="Cases caused by external vendors"
+                    icon={FiAlertTriangle} color="#8b5cf6" delay={300}
+                  />
+                </div>
 
-            <div className="col-span-4" style={{ height: '360px' }}>
-              <ReportStatusWidget kpis={kpis} delay={400} />
-            </div>
+                {/* Main Charts Row */}
+                <div className="col-span-8" style={{ height: '360px' }}>
+                  <TrendChartWidget title="Defect Volume Trend" data={trends} color="#3b82f6" delay={400} />
+                </div>
 
-            {/* Intelligence Row */}
-            <div className="col-span-4" style={{ height: '380px' }}>
-              <WorkflowAnalyticsWidget kpis={kpis} delay={500} />
-            </div>
+                <div className="col-span-4" style={{ height: '360px' }}>
+                  <ReportStatusWidget kpis={kpis} delay={400} />
+                </div>
 
-            <div className="col-span-4" style={{ height: '380px' }}>
-              <IntelligenceGridWidget vendorData={vendorData} operatorData={operatorData} materialData={materialData} delay={600} />
-            </div>
+                {/* Intelligence Row */}
+                <div className="col-span-4" style={{ height: '380px' }}>
+                  <WorkflowAnalyticsWidget kpis={kpis} delay={500} />
+                </div>
 
-            <div className="col-span-4" style={{ height: '380px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              <div className="glass-card animate-slide-up" style={{ animationDelay: '700ms', padding: 0, flex: 1, overflow: 'hidden' }}>
-                <InsightsListWidget insights={insights || []} />
+                <div className="col-span-4" style={{ height: '380px' }}>
+                  <IntelligenceGridWidget vendorData={vendorData} operatorData={operatorData} materialData={materialData} delay={600} />
+                </div>
+
+                <div className="col-span-4" style={{ height: '380px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                  <div className="glass-card animate-slide-up" style={{ animationDelay: '700ms', padding: 0, flex: 1, overflow: 'hidden' }}>
+                    <InsightsListWidget insights={insights || []} />
+                  </div>
+                </div>
+
+                {/* Bottom Row: Audit */}
+                <div className="col-span-12">
+                  <IntegratedAuditLog delay={800} />
+                </div>
+              </>
+            )}
+
+            {activeTab === 'monthly' && (
+              <div className="col-span-12">
+                <MonthlyAnalysisView
+                  detailed={detailedData}
+                  reports={reports}
+                  vendors={vendors}
+                  operators={operators}
+                  onNavigateReport={(id) => navigate(`/reports/${id}`)}
+                  onFilterMonth={handleFilterMonth}
+                />
               </div>
-            </div>
+            )}
 
-            {/* Bottom Row: Audit */}
-            <div className="col-span-12">
-              <IntegratedAuditLog delay={800} />
-            </div>
+            {activeTab === 'responsibility' && (
+              <div className="col-span-12">
+                <ResponsibilityBreakdownView
+                  detailed={detailedData}
+                  onFilterParty={handleFilterParty}
+                />
+              </div>
+            )}
+
+            {activeTab === 'patterns' && (
+              <div className="col-span-12">
+                <DefectPatternsView detailed={detailedData} />
+              </div>
+            )}
 
             {/* Bottom Row: Filtered Reports History Table */}
-            <div className="col-span-12 glass-card animate-slide-up" style={{ animationDelay: '900ms', padding: '24px', marginTop: '24px' }}>
+            <div ref={historyTableRef} className="col-span-12 glass-card animate-slide-up" style={{ animationDelay: '900ms', padding: '24px', marginTop: '24px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '16px' }}>
                 <div>
                   <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'rgba(255,255,255,0.9)' }}>Defect History & Filters</h3>
-                  <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>Filter overall history by master data categories</p>
+                  <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>Showing {filteredReports.length} of {reports.length} reports — export directly to aligned PDF or Excel</p>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <button className="btn btn-primary" onClick={() => setExportModalOpen(true)} style={{ height: 34, display: 'flex', alignItems: 'center', gap: 6, padding: '0 12px', fontSize: 12 }}>
                     <FiDownload size={13} /> Export
                   </button>
-                  {(selectedComponent || selectedErrorType || selectedVendor || selectedOperator || selectedStage || startDate || endDate || searchQuery) && (
+                  {(selectedComponent || selectedErrorType || selectedVendor || selectedOperator || selectedParty || selectedMonth || selectedStage || startDate || endDate || searchQuery) && (
                     <button className="btn btn-ghost btn-sm" onClick={() => {
                       setSelectedComponent('');
                       setSelectedErrorType('');
                       setSelectedVendor('');
                       setSelectedOperator('');
+                      setSelectedParty('');
+                      setSelectedMonth('');
                       setSelectedStage('');
                       setStartDate('');
                       setEndDate('');
@@ -310,6 +430,45 @@ export default function EnterpriseAnalytics() {
                     <option value="" style={{ background: '#111827' }}>All Operators</option>
                     {operators.map(o => <option key={o.id} value={o.name} style={{ background: '#111827' }}>{o.name}</option>)}
                   </select>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <label style={{ fontSize: '11px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Responsible Party</label>
+                  <select
+                    style={{ background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: '8px 12px', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
+                    value={selectedParty}
+                    onChange={e => setSelectedParty(e.target.value)}
+                  >
+                    <option value="" style={{ background: '#111827' }}>All Parties</option>
+                    <option value="VENDOR" style={{ background: '#111827' }}>Vendor</option>
+                    <option value="OPERATOR" style={{ background: '#111827' }}>Operator</option>
+                    <option value="MATERIAL" style={{ background: '#111827' }}>Material</option>
+                    <option value="INLINE_QUALITY" style={{ background: '#111827' }}>Inline Quality</option>
+                    <option value="VENDOR_QUALITY" style={{ background: '#111827' }}>Vendor Quality</option>
+                    <option value="DESIGN_TEAM" style={{ background: '#111827' }}>Design Team</option>
+                    <option value="CUSTOMER" style={{ background: '#111827' }}>Customer</option>
+                    <option value="MACHINE" style={{ background: '#111827' }}>Machine</option>
+                    <option value="OTHERS" style={{ background: '#111827' }}>Others</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <label style={{ fontSize: '11px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Month</label>
+                  <input
+                    type="month"
+                    style={{
+                      background: 'rgba(0,0,0,0.2)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      color: 'white',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      outline: 'none',
+                      fontSize: '13px',
+                      colorScheme: 'dark'
+                    }}
+                    value={selectedMonth}
+                    onChange={e => setSelectedMonth(e.target.value)}
+                  />
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -422,7 +581,7 @@ export default function EnterpriseAnalytics() {
                               </span>
                             </td>
                             <td style={{ padding: '12px 8px', textAlign: 'right', fontWeight: 600 }}>
-                              ${r.inspectionDetail?.costEstimate || 0}
+                              {formatCurrency(r.inspectionDetail?.costEstimate || 0)}
                             </td>
                             <td style={{ padding: '12px 8px', textAlign: 'right', color: '#6b7280', fontSize: '12px' }}>
                               {new Date(r.createdAt).toLocaleDateString('en-IN')}

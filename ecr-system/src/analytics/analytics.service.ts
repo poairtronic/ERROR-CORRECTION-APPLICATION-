@@ -171,7 +171,7 @@ export class AnalyticsService {
 
       const totalCost = costResult?.totalCost ? parseFloat(costResult.totalCost) : 0;
       if (totalCost > 10000) {
-        insights.push(`Rework costs have exceeded budget thresholds (Total: $${totalCost}).`);
+        insights.push(`Rework costs have exceeded budget thresholds (Total: ₹${Math.round(totalCost).toLocaleString('en-IN')}).`);
       }
 
       if (open > 5) {
@@ -303,6 +303,195 @@ export class AnalyticsService {
         seniorApprovalQueue: pendingSeniorApproval,
         gmQueue: pendingGm,
         storeQueue: pendingStore
+      };
+    });
+  }
+
+  async getDetailedBreakdown() {
+    return this.getCached('detailed_breakdown', 10000, async () => {
+      const [monthlyByPartyRaw, responsibilityRaw, entityRaw, componentRaw, errorTypeRaw, stageRaw] = await Promise.all([
+        this.reportsRepo.createQueryBuilder('r')
+          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .select("to_char(r.\"createdAt\", 'YYYY-MM')", 'month')
+          .addSelect("COALESCE(CAST(i.\"responsibleParty\" AS text), 'UNASSIGNED')", 'party')
+          .addSelect('COUNT(r.id)', 'count')
+          .addSelect(`SUM(CASE WHEN r."componentsIssued" = true OR r.status = '${ReportStatus.CLOSED}' THEN 1 ELSE 0 END)`, 'closed')
+          .addSelect(`SUM(CASE WHEN r.status = '${ReportStatus.REJECTED}' THEN 1 ELSE 0 END)`, 'rejected')
+          .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
+          .addSelect('SUM(COALESCE(i."lossAmount", 0))', 'totalLoss')
+          .groupBy("to_char(r.\"createdAt\", 'YYYY-MM')")
+          .addGroupBy("COALESCE(CAST(i.\"responsibleParty\" AS text), 'UNASSIGNED')")
+          .orderBy('month', 'DESC')
+          .getRawMany(),
+
+        this.reportsRepo.createQueryBuilder('r')
+          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .select("COALESCE(CAST(i.\"responsibleParty\" AS text), 'UNASSIGNED')", 'party')
+          .addSelect('COUNT(r.id)', 'count')
+          .addSelect(`SUM(CASE WHEN r."componentsIssued" = true OR r.status = '${ReportStatus.CLOSED}' THEN 1 ELSE 0 END)`, 'closed')
+          .addSelect(`SUM(CASE WHEN r.status = '${ReportStatus.REJECTED}' THEN 1 ELSE 0 END)`, 'rejected')
+          .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
+          .addSelect('SUM(COALESCE(i."lossAmount", 0))', 'totalLoss')
+          .groupBy("COALESCE(CAST(i.\"responsibleParty\" AS text), 'UNASSIGNED')")
+          .orderBy('count', 'DESC')
+          .getRawMany(),
+
+        this.inspectRepo.createQueryBuilder('i')
+          .leftJoin(DefectReport, 'r', 'r.id = i."reportId"')
+          .leftJoin(Vendor, 'v', "i.\"responsibleParty\" = 'VENDOR' AND v.id = CASE WHEN i.\"responsibleId\" ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN CAST(i.\"responsibleId\" AS uuid) ELSE NULL END")
+          .leftJoin(Operator, 'o', "i.\"responsibleParty\" = 'OPERATOR' AND o.id = CASE WHEN i.\"responsibleId\" ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN CAST(i.\"responsibleId\" AS uuid) ELSE NULL END")
+          .select("CAST(i.\"responsibleParty\" AS text)", 'party')
+          .addSelect("COALESCE(NULLIF(TRIM(v.name), ''), NULLIF(TRIM(o.name), ''), NULLIF(TRIM(i.\"responsibleId\"), ''), 'Unassigned')", 'name')
+          .addSelect('COUNT(i.id)', 'defects')
+          .addSelect(`SUM(CASE WHEN r."componentsIssued" = true OR r.status = '${ReportStatus.CLOSED}' THEN 1 ELSE 0 END)`, 'closed')
+          .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
+          .addSelect('SUM(COALESCE(i."lossAmount", 0))', 'totalLoss')
+          .groupBy("CAST(i.\"responsibleParty\" AS text)")
+          .addGroupBy("COALESCE(NULLIF(TRIM(v.name), ''), NULLIF(TRIM(o.name), ''), NULLIF(TRIM(i.\"responsibleId\"), ''), 'Unassigned')")
+          .orderBy('defects', 'DESC')
+          .getRawMany(),
+
+        this.reportsRepo.createQueryBuilder('r')
+          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .select("COALESCE(NULLIF(TRIM(r.\"componentName\"), ''), 'Unknown')", 'component')
+          .addSelect('COUNT(r.id)', 'defects')
+          .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
+          .groupBy("COALESCE(NULLIF(TRIM(r.\"componentName\"), ''), 'Unknown')")
+          .orderBy('defects', 'DESC')
+          .limit(12)
+          .getRawMany(),
+
+        this.reportsRepo.createQueryBuilder('r')
+          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .select("COALESCE(NULLIF(TRIM(r.\"errorTypeName\"), ''), NULLIF(TRIM(i.\"errorType\"), ''), 'Unspecified')", 'errorType')
+          .addSelect('COUNT(r.id)', 'defects')
+          .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
+          .groupBy("COALESCE(NULLIF(TRIM(r.\"errorTypeName\"), ''), NULLIF(TRIM(i.\"errorType\"), ''), 'Unspecified')")
+          .orderBy('defects', 'DESC')
+          .limit(12)
+          .getRawMany(),
+
+        this.reportsRepo.createQueryBuilder('r')
+          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .select("COALESCE(NULLIF(TRIM(r.\"rejectionFailedStage\"), ''), NULLIF(TRIM(i.\"rejectionFailedStage\"), ''), NULLIF(TRIM(r.\"stageOfFailure\"), ''), 'Unspecified')", 'stage')
+          .addSelect('COUNT(r.id)', 'defects')
+          .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
+          .groupBy("COALESCE(NULLIF(TRIM(r.\"rejectionFailedStage\"), ''), NULLIF(TRIM(i.\"rejectionFailedStage\"), ''), NULLIF(TRIM(r.\"stageOfFailure\"), ''), 'Unspecified')")
+          .orderBy('defects', 'DESC')
+          .limit(12)
+          .getRawMany(),
+      ]);
+
+      // Build unified month-wise matrix
+      const monthMap = new Map<string, any>();
+      for (const row of monthlyByPartyRaw) {
+        const month = row.month || 'Unknown';
+        if (!monthMap.has(month)) {
+          monthMap.set(month, {
+            month,
+            total: 0,
+            open: 0,
+            closed: 0,
+            rejected: 0,
+            totalCost: 0,
+            totalLoss: 0,
+            VENDOR: 0,
+            OPERATOR: 0,
+            MATERIAL: 0,
+            INLINE_QUALITY: 0,
+            VENDOR_QUALITY: 0,
+            DESIGN_TEAM: 0,
+            CUSTOMER: 0,
+            MACHINE: 0,
+            PROCESS: 0,
+            UNASSIGNED: 0,
+          });
+        }
+        const entry = monthMap.get(month);
+        const count = parseInt(row.count, 10) || 0;
+        const closed = parseInt(row.closed, 10) || 0;
+        const rejected = parseInt(row.rejected, 10) || 0;
+        const cost = parseFloat(row.totalCost) || 0;
+        const loss = parseFloat(row.totalLoss) || 0;
+        const party = row.party || 'UNASSIGNED';
+
+        entry.total += count;
+        entry.closed += closed;
+        entry.rejected += rejected;
+        entry.open += Math.max(0, count - closed - rejected);
+        entry.totalCost += cost;
+        entry.totalLoss += loss;
+        entry[party] = (entry[party] || 0) + count;
+      }
+
+      const monthlyBreakdown = Array.from(monthMap.values())
+        .map(m => ({
+          ...m,
+          others: (m.INLINE_QUALITY || 0) + (m.VENDOR_QUALITY || 0) + (m.DESIGN_TEAM || 0) + (m.CUSTOMER || 0) + (m.MACHINE || 0) + (m.PROCESS || 0) + (m.UNASSIGNED || 0),
+          avgCost: m.total > 0 ? Math.round(m.totalCost / m.total) : 0,
+        }))
+        .sort((a, b) => b.month.localeCompare(a.month));
+
+      const totalCountAll = responsibilityRaw.reduce((s, r) => s + (parseInt(r.count, 10) || 0), 0);
+      const responsibilityBreakdown = responsibilityRaw.map(r => {
+        const count = parseInt(r.count, 10) || 0;
+        const closed = parseInt(r.closed, 10) || 0;
+        const rejected = parseInt(r.rejected, 10) || 0;
+        const totalCost = parseFloat(r.totalCost) || 0;
+        return {
+          party: r.party || 'UNASSIGNED',
+          count,
+          open: Math.max(0, count - closed - rejected),
+          closed,
+          rejected,
+          percentage: totalCountAll > 0 ? Number(((count / totalCountAll) * 100).toFixed(1)) : 0,
+          totalCost,
+          totalLoss: parseFloat(r.totalLoss) || 0,
+          avgCost: count > 0 ? Math.round(totalCost / count) : 0,
+        };
+      });
+
+      const entityBreakdown = entityRaw.map(r => {
+        const defects = parseInt(r.defects, 10) || 0;
+        const closed = parseInt(r.closed, 10) || 0;
+        const totalCost = parseFloat(r.totalCost) || 0;
+        return {
+          party: r.party || 'UNASSIGNED',
+          name: r.name || 'Unassigned',
+          defects,
+          open: Math.max(0, defects - closed),
+          closed,
+          totalCost,
+          totalLoss: parseFloat(r.totalLoss) || 0,
+          avgCost: defects > 0 ? Math.round(totalCost / defects) : 0,
+        };
+      });
+
+      const componentBreakdown = componentRaw.map(r => ({
+        name: r.component,
+        defects: parseInt(r.defects, 10) || 0,
+        totalCost: parseFloat(r.totalCost) || 0,
+      }));
+
+      const errorTypeBreakdown = errorTypeRaw.map(r => ({
+        name: r.errorType,
+        defects: parseInt(r.defects, 10) || 0,
+        totalCost: parseFloat(r.totalCost) || 0,
+      }));
+
+      const stageBreakdown = stageRaw.map(r => ({
+        name: r.stage,
+        defects: parseInt(r.defects, 10) || 0,
+        totalCost: parseFloat(r.totalCost) || 0,
+      }));
+
+      return {
+        monthlyBreakdown,
+        responsibilityBreakdown,
+        entityBreakdown,
+        componentBreakdown,
+        errorTypeBreakdown,
+        stageBreakdown,
       };
     });
   }
