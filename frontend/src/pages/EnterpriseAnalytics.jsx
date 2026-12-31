@@ -43,13 +43,56 @@ export default function EnterpriseAnalytics() {
   const { data: vendorData } = useQuery({ queryKey: ['analytics', 'vendor'], queryFn: async () => (await api.get('/analytics/vendor-intelligence')).data, staleTime: 30000 });
   const { data: operatorData } = useQuery({ queryKey: ['analytics', 'operator'], queryFn: async () => (await api.get('/analytics/operator-intelligence')).data, staleTime: 30000 });
   const { data: materialData } = useQuery({ queryKey: ['analytics', 'material'], queryFn: async () => (await api.get('/analytics/material-intelligence')).data, staleTime: 30000 });
-  const { data: detailedData } = useQuery({ queryKey: ['analytics', 'detailed-breakdown'], queryFn: async () => (await api.get('/analytics/detailed-breakdown')).data, staleTime: 30000 });
+  const { data: detailedData, isFetching: detailedFetching, isError: detailedError, refetch: refetchDetailed } = useQuery({
+    queryKey: ['analytics', 'detailed-breakdown', startDate || 'all', endDate || 'all'],
+    queryFn: async () => {
+      const params = {};
+      if (startDate) params.startDate = startDate;
+      if (endDate) params.endDate = endDate;
+      return (await api.get('/analytics/detailed-breakdown', { params })).data;
+    },
+    staleTime: 30000,
+  });
 
   const { data: reports = [] } = useQuery({ queryKey: ['analytics', 'reports-list'], queryFn: async () => (await api.get('/defect-reports')).data || [], staleTime: 30000 });
   const { data: components = [] } = useQuery({ queryKey: ['components'], queryFn: async () => (await api.get('/master-data/components')).data || [], staleTime: 60000 });
   const { data: errorTypes = [] } = useQuery({ queryKey: ['error-types'], queryFn: async () => (await api.get('/master-data/error-types')).data || [], staleTime: 60000 });
   const { data: vendors = [] } = useQuery({ queryKey: ['vendors'], queryFn: async () => (await api.get('/master-data/vendors')).data || [], staleTime: 60000 });
   const { data: operators = [] } = useQuery({ queryKey: ['operators'], queryFn: async () => (await api.get('/master-data/operators')).data || [], staleTime: 60000 });
+
+  const toIsoDate = (date) => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+
+  const applyDatePreset = useCallback((preset) => {
+    const now = new Date();
+    setSelectedMonth('');
+    if (preset === 'all') {
+      setStartDate('');
+      setEndDate('');
+    } else if (preset === 'this_month') {
+      const first = new Date(now.getFullYear(), now.getMonth(), 1);
+      setStartDate(toIsoDate(first));
+      setEndDate(toIsoDate(now));
+    } else if (preset === 'last_30') {
+      const past = new Date(now);
+      past.setDate(now.getDate() - 29);
+      setStartDate(toIsoDate(past));
+      setEndDate(toIsoDate(now));
+    } else if (preset === 'last_90') {
+      const past = new Date(now);
+      past.setDate(now.getDate() - 89);
+      setStartDate(toIsoDate(past));
+      setEndDate(toIsoDate(now));
+    } else if (preset === 'this_year') {
+      const first = new Date(now.getFullYear(), 0, 1);
+      setStartDate(toIsoDate(first));
+      setEndDate(toIsoDate(now));
+    }
+  }, []);
 
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: ['analytics'] });
@@ -217,6 +260,73 @@ export default function EnterpriseAnalytics() {
           </div>
         ) : (
           <div className="dashboard-grid">
+            {/* Global Date Range Selector Bar */}
+            <div className="col-span-12 glass-card" style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '4px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '11px', fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: '6px', marginRight: '4px' }}>
+                  <FiCalendar size={13} color="#60a5fa" /> Date Range
+                </span>
+                {[
+                  { id: 'all', label: 'All Time' },
+                  { id: 'this_month', label: 'This Month' },
+                  { id: 'last_30', label: 'Last 30 Days' },
+                  { id: 'last_90', label: 'Last 3 Months' },
+                  { id: 'this_year', label: 'This Year' },
+                ].map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyDatePreset(preset.id)}
+                    style={{
+                      padding: '5px 10px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      borderRadius: '6px',
+                      border: `1px solid ${preset.id === 'all' && !startDate && !endDate ? '#3b82f6' : 'rgba(255,255,255,0.1)'}`,
+                      backgroundColor: preset.id === 'all' && !startDate && !endDate ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.04)',
+                      color: preset.id === 'all' && !startDate && !endDate ? '#93c5fd' : '#d1d5db',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <label style={{ fontSize: '11px', color: '#9ca3af' }}>From</label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => { setSelectedMonth(''); setStartDate(e.target.value); }}
+                    style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff', padding: '5px 10px', borderRadius: '6px', fontSize: '12px', outline: 'none', colorScheme: 'dark' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <label style={{ fontSize: '11px', color: '#9ca3af' }}>To</label>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => { setSelectedMonth(''); setEndDate(e.target.value); }}
+                    style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff', padding: '5px 10px', borderRadius: '6px', fontSize: '12px', outline: 'none', colorScheme: 'dark' }}
+                  />
+                </div>
+                {(startDate || endDate) && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => applyDatePreset('all')}
+                    style={{ fontSize: '11px', color: 'var(--primary-light)', padding: '5px 8px' }}
+                  >
+                    Clear
+                  </button>
+                )}
+                {detailedFetching && (
+                  <span style={{ fontSize: '11px', color: '#60a5fa', fontWeight: 500 }}>Updating...</span>
+                )}
+              </div>
+            </div>
+
             {/* Section Navigation Tabs */}
             <div className="col-span-12" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '4px', padding: '6px', borderRadius: '12px', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
               {[
@@ -305,31 +415,63 @@ export default function EnterpriseAnalytics() {
               </>
             )}
 
+            {activeTab !== 'overview' && detailedError && (
+              <div className="col-span-12 glass-card" style={{ padding: '20px', border: '1px solid rgba(244,63,94,0.35)', backgroundColor: 'rgba(244,63,94,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                <span style={{ fontSize: '13px', color: '#fda4af' }}>
+                  Could not load detailed analytics for the selected date range. Please retry.
+                </span>
+                <button className="btn btn-sm" onClick={() => refetchDetailed()} style={{ backgroundColor: 'rgba(244,63,94,0.2)', color: '#fff', border: '1px solid rgba(244,63,94,0.4)' }}>
+                  Retry
+                </button>
+              </div>
+            )}
+
             {activeTab === 'monthly' && (
               <div className="col-span-12">
-                <MonthlyAnalysisView
-                  detailed={detailedData}
-                  reports={reports}
-                  vendors={vendors}
-                  operators={operators}
-                  onNavigateReport={(id) => navigate(`/reports/${id}`)}
-                  onFilterMonth={handleFilterMonth}
-                />
+                {detailedFetching && !detailedData ? (
+                  <div className="glass-card" style={{ padding: '48px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+                    <div className="spinner" style={{ width: '32px', height: '32px', borderColor: 'rgba(255,255,255,0.1)', borderTopColor: 'var(--primary)' }} />
+                    <span style={{ fontSize: '13px', color: '#9ca3af' }}>Loading month-wise breakdown...</span>
+                  </div>
+                ) : (
+                  <MonthlyAnalysisView
+                    detailed={detailedData}
+                    reports={reports}
+                    vendors={vendors}
+                    operators={operators}
+                    onNavigateReport={(id) => navigate(`/reports/${id}`)}
+                    onFilterMonth={handleFilterMonth}
+                  />
+                )}
               </div>
             )}
 
             {activeTab === 'responsibility' && (
               <div className="col-span-12">
-                <ResponsibilityBreakdownView
-                  detailed={detailedData}
-                  onFilterParty={handleFilterParty}
-                />
+                {detailedFetching && !detailedData ? (
+                  <div className="glass-card" style={{ padding: '48px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+                    <div className="spinner" style={{ width: '32px', height: '32px', borderColor: 'rgba(255,255,255,0.1)', borderTopColor: 'var(--primary)' }} />
+                    <span style={{ fontSize: '13px', color: '#9ca3af' }}>Loading vendor / operator breakdown...</span>
+                  </div>
+                ) : (
+                  <ResponsibilityBreakdownView
+                    detailed={detailedData}
+                    onFilterParty={handleFilterParty}
+                  />
+                )}
               </div>
             )}
 
             {activeTab === 'patterns' && (
               <div className="col-span-12">
-                <DefectPatternsView detailed={detailedData} />
+                {detailedFetching && !detailedData ? (
+                  <div className="glass-card" style={{ padding: '48px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+                    <div className="spinner" style={{ width: '32px', height: '32px', borderColor: 'rgba(255,255,255,0.1)', borderTopColor: 'var(--primary)' }} />
+                    <span style={{ fontSize: '13px', color: '#9ca3af' }}>Loading defect patterns...</span>
+                  </div>
+                ) : (
+                  <DefectPatternsView detailed={detailedData} />
+                )}
               </div>
             )}
 

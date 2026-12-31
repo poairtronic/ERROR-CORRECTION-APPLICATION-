@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { AnalyticsService } from './analytics.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -66,7 +66,10 @@ export class AnalyticsController {
 
   @Get('detailed-breakdown')
   @Roles(Role.ADMIN, Role.GENERAL_MANAGER, Role.SENIOR_MANAGER, Role.SENIOR_APPROVER, Role.ACCOUNTS, Role.INSPECTOR)
-  getDetailedBreakdown() {
-    return this.analyticsService.getDetailedBreakdown();
+  getDetailedBreakdown(
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    return this.analyticsService.getDetailedBreakdown(startDate, endDate);
   }
 }

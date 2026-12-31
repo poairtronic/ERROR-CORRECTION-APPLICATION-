@@ -307,11 +307,27 @@ export class AnalyticsService {
     });
   }
 
-  async getDetailedBreakdown() {
-    return this.getCached('detailed_breakdown', 10000, async () => {
-      const [monthlyByPartyRaw, responsibilityRaw, entityRaw, componentRaw, errorTypeRaw, stageRaw] = await Promise.all([
+  async getDetailedBreakdown(startDate?: string, endDate?: string) {
+    const startBound = startDate ? new Date(`${startDate}T00:00:00.000Z`) : null;
+    const endBound = endDate ? new Date(`${endDate}T23:59:59.999Z`) : null;
+    const hasStart = Boolean(startBound && !Number.isNaN(startBound.getTime()));
+    const hasEnd = Boolean(endBound && !Number.isNaN(endBound.getTime()));
+    const cacheKey = `detailed_breakdown_${hasStart ? startDate : 'all'}_${hasEnd ? endDate : 'all'}`;
+
+    const applyDateRange = (qb: any) => {
+      if (hasStart) {
+        qb.andWhere('r.createdAt >= :startBound', { startBound });
+      }
+      if (hasEnd) {
+        qb.andWhere('r.createdAt <= :endBound', { endBound });
+      }
+      return qb;
+    };
+
+    return this.getCached(cacheKey, 10000, async () => {
+      const monthlyQb = applyDateRange(
         this.reportsRepo.createQueryBuilder('r')
-          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .leftJoin(InspectionDetail, 'i', 'i.reportId = r.id')
           .select("to_char(r.\"createdAt\", 'YYYY-MM')", 'month')
           .addSelect("COALESCE(CAST(i.\"responsibleParty\" AS text), 'UNASSIGNED')", 'party')
           .addSelect('COUNT(r.id)', 'count')
@@ -319,25 +335,29 @@ export class AnalyticsService {
           .addSelect(`SUM(CASE WHEN r.status = '${ReportStatus.REJECTED}' THEN 1 ELSE 0 END)`, 'rejected')
           .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
           .addSelect('SUM(COALESCE(i."lossAmount", 0))', 'totalLoss')
+          .where('1=1')
           .groupBy("to_char(r.\"createdAt\", 'YYYY-MM')")
           .addGroupBy("COALESCE(CAST(i.\"responsibleParty\" AS text), 'UNASSIGNED')")
-          .orderBy('month', 'DESC')
-          .getRawMany(),
+          .orderBy('month', 'DESC'),
+      );
 
+      const responsibilityQb = applyDateRange(
         this.reportsRepo.createQueryBuilder('r')
-          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .leftJoin(InspectionDetail, 'i', 'i.reportId = r.id')
           .select("COALESCE(CAST(i.\"responsibleParty\" AS text), 'UNASSIGNED')", 'party')
           .addSelect('COUNT(r.id)', 'count')
           .addSelect(`SUM(CASE WHEN r."componentsIssued" = true OR r.status = '${ReportStatus.CLOSED}' THEN 1 ELSE 0 END)`, 'closed')
           .addSelect(`SUM(CASE WHEN r.status = '${ReportStatus.REJECTED}' THEN 1 ELSE 0 END)`, 'rejected')
           .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
           .addSelect('SUM(COALESCE(i."lossAmount", 0))', 'totalLoss')
+          .where('1=1')
           .groupBy("COALESCE(CAST(i.\"responsibleParty\" AS text), 'UNASSIGNED')")
-          .orderBy('count', 'DESC')
-          .getRawMany(),
+          .orderBy('count', 'DESC'),
+      );
 
+      const entityQb = applyDateRange(
         this.inspectRepo.createQueryBuilder('i')
-          .leftJoin(DefectReport, 'r', 'r.id = i."reportId"')
+          .innerJoin(DefectReport, 'r', 'r.id = i.reportId')
           .leftJoin(Vendor, 'v', "i.\"responsibleParty\" = 'VENDOR' AND v.id = CASE WHEN i.\"responsibleId\" ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN CAST(i.\"responsibleId\" AS uuid) ELSE NULL END")
           .leftJoin(Operator, 'o', "i.\"responsibleParty\" = 'OPERATOR' AND o.id = CASE WHEN i.\"responsibleId\" ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN CAST(i.\"responsibleId\" AS uuid) ELSE NULL END")
           .select("CAST(i.\"responsibleParty\" AS text)", 'party')
@@ -346,40 +366,55 @@ export class AnalyticsService {
           .addSelect(`SUM(CASE WHEN r."componentsIssued" = true OR r.status = '${ReportStatus.CLOSED}' THEN 1 ELSE 0 END)`, 'closed')
           .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
           .addSelect('SUM(COALESCE(i."lossAmount", 0))', 'totalLoss')
+          .where('1=1')
           .groupBy("CAST(i.\"responsibleParty\" AS text)")
           .addGroupBy("COALESCE(NULLIF(TRIM(v.name), ''), NULLIF(TRIM(o.name), ''), NULLIF(TRIM(i.\"responsibleId\"), ''), 'Unassigned')")
-          .orderBy('defects', 'DESC')
-          .getRawMany(),
+          .orderBy('defects', 'DESC'),
+      );
 
+      const componentQb = applyDateRange(
         this.reportsRepo.createQueryBuilder('r')
-          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .leftJoin(InspectionDetail, 'i', 'i.reportId = r.id')
           .select("COALESCE(NULLIF(TRIM(r.\"componentName\"), ''), 'Unknown')", 'component')
           .addSelect('COUNT(r.id)', 'defects')
           .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
+          .where('1=1')
           .groupBy("COALESCE(NULLIF(TRIM(r.\"componentName\"), ''), 'Unknown')")
           .orderBy('defects', 'DESC')
-          .limit(12)
-          .getRawMany(),
+          .limit(12),
+      );
 
+      const errorTypeQb = applyDateRange(
         this.reportsRepo.createQueryBuilder('r')
-          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
+          .leftJoin(InspectionDetail, 'i', 'i.reportId = r.id')
           .select("COALESCE(NULLIF(TRIM(r.\"errorTypeName\"), ''), NULLIF(TRIM(i.\"errorType\"), ''), 'Unspecified')", 'errorType')
           .addSelect('COUNT(r.id)', 'defects')
           .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
+          .where('1=1')
           .groupBy("COALESCE(NULLIF(TRIM(r.\"errorTypeName\"), ''), NULLIF(TRIM(i.\"errorType\"), ''), 'Unspecified')")
           .orderBy('defects', 'DESC')
-          .limit(12)
-          .getRawMany(),
+          .limit(12),
+      );
 
+      const stageQb = applyDateRange(
         this.reportsRepo.createQueryBuilder('r')
-          .leftJoin('inspection_details', 'i', 'i."reportId" = r.id')
-          .select("COALESCE(NULLIF(TRIM(r.\"rejectionFailedStage\"), ''), NULLIF(TRIM(i.\"rejectionFailedStage\"), ''), NULLIF(TRIM(r.\"stageOfFailure\"), ''), 'Unspecified')", 'stage')
+          .leftJoin(InspectionDetail, 'i', 'i.reportId = r.id')
+          .select("COALESCE(NULLIF(TRIM(r.rejection_failed_stage), ''), NULLIF(TRIM(i.rejection_failed_stage), ''), NULLIF(TRIM(r.\"stageOfFailure\"), ''), 'Unspecified')", 'stage')
           .addSelect('COUNT(r.id)', 'defects')
           .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
-          .groupBy("COALESCE(NULLIF(TRIM(r.\"rejectionFailedStage\"), ''), NULLIF(TRIM(i.\"rejectionFailedStage\"), ''), NULLIF(TRIM(r.\"stageOfFailure\"), ''), 'Unspecified')")
+          .where('1=1')
+          .groupBy("COALESCE(NULLIF(TRIM(r.rejection_failed_stage), ''), NULLIF(TRIM(i.rejection_failed_stage), ''), NULLIF(TRIM(r.\"stageOfFailure\"), ''), 'Unspecified')")
           .orderBy('defects', 'DESC')
-          .limit(12)
-          .getRawMany(),
+          .limit(12),
+      );
+
+      const [monthlyByPartyRaw, responsibilityRaw, entityRaw, componentRaw, errorTypeRaw, stageRaw] = await Promise.all([
+        monthlyQb.getRawMany(),
+        responsibilityQb.getRawMany(),
+        entityQb.getRawMany(),
+        componentQb.getRawMany(),
+        errorTypeQb.getRawMany(),
+        stageQb.getRawMany(),
       ]);
 
       // Build unified month-wise matrix
