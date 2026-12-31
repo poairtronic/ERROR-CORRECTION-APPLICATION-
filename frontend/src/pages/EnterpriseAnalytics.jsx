@@ -164,20 +164,133 @@ export default function EnterpriseAnalytics() {
         if (stage !== selectedStage) return false;
       }
       if (startDate) {
-        const repDate = new Date(report.createdAt);
-        const start = new Date(startDate);
-        start.setHours(0, 0, 0, 0);
-        if (repDate < start) return false;
+        const repDateStr = report.createdAt ? new Date(report.createdAt).toISOString().slice(0, 10) : '';
+        if (!repDateStr || repDateStr < startDate) return false;
       }
       if (endDate) {
-        const repDate = new Date(report.createdAt);
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        if (repDate > end) return false;
+        const repDateStr = report.createdAt ? new Date(report.createdAt).toISOString().slice(0, 10) : '';
+        if (!repDateStr || repDateStr > endDate) return false;
       }
       return true;
     });
   }, [reports, searchQuery, selectedComponent, selectedErrorType, selectedVendor, selectedOperator, selectedParty, selectedMonth, selectedStage, startDate, endDate, vendors, operators]);
+
+  const hasDateFilter = Boolean(startDate || endDate);
+
+  // Derive date-filtered KPIs, trends, and entity intelligence so ALL Overview widgets match the active date range
+  const dateFilteredReports = useMemo(() => {
+    if (!hasDateFilter) return reports;
+    return reports.filter((r) => {
+      const repDateStr = r.createdAt ? new Date(r.createdAt).toISOString().slice(0, 10) : '';
+      if (!repDateStr) return false;
+      if (startDate && repDateStr < startDate) return false;
+      if (endDate && repDateStr > endDate) return false;
+      return true;
+    });
+  }, [reports, hasDateFilter, startDate, endDate]);
+
+  const activeKpis = useMemo(() => {
+    if (!hasDateFilter) return kpis;
+    let totalReports = 0;
+    let closedReports = 0;
+    let rejectedReports = 0;
+    let approvedReports = 0;
+    let pendingInspect = 0;
+    let pendingAccounts = 0;
+    let pendingSm = 0;
+    let pendingSeniorApproval = 0;
+    let pendingGm = 0;
+    let pendingStore = 0;
+    let totalCost = 0;
+    let totalLoss = 0;
+    let vendorCases = 0;
+
+    for (const r of dateFilteredReports) {
+      totalReports += 1;
+      const isClosed = Boolean(r.componentsIssued || r.status === 'CLOSED');
+      if (isClosed) closedReports += 1;
+      if (r.status === 'REJECTED') rejectedReports += 1;
+      if (r.status === 'APPROVED') approvedReports += 1;
+      if (r.status === 'PENDING_INSPECTION' || r.status === 'INSPECTOR_DRAFT') pendingInspect += 1;
+      else if (r.status === 'PENDING_ACCOUNTS_REVIEW' || r.status === 'ACCOUNTS_DRAFT') pendingAccounts += 1;
+      else if (r.status === 'PENDING_SM_REVIEW') pendingSm += 1;
+      else if (r.status === 'PENDING_SENIOR_APPROVAL') pendingSeniorApproval += 1;
+      else if (r.status === 'PENDING_GM_APPROVAL') pendingGm += 1;
+      else if (r.status === 'APPROVED' && !r.componentsIssued) pendingStore += 1;
+
+      totalCost += Number(r.inspectionDetail?.costEstimate) || 0;
+      totalLoss += Number(r.inspectionDetail?.lossAmount) || 0;
+      if (r.inspectionDetail?.responsibleParty === 'VENDOR') vendorCases += 1;
+    }
+
+    return {
+      totalReports,
+      openReports: Math.max(0, totalReports - closedReports - rejectedReports),
+      closedReports,
+      rejectedReports,
+      approvedReports,
+      pendingInspect,
+      pendingAccounts,
+      pendingSm,
+      pendingSeniorApproval,
+      pendingGm,
+      pendingStore,
+      totalCost,
+      totalLoss,
+      vendorCases,
+    };
+  }, [hasDateFilter, kpis, dateFilteredReports]);
+
+  const activeTrends = useMemo(() => {
+    if (!hasDateFilter) return trends;
+    const monthCounts = new Map();
+    const dayCounts = new Map();
+    for (const r of dateFilteredReports) {
+      if (!r.createdAt) continue;
+      const iso = new Date(r.createdAt).toISOString();
+      const month = iso.slice(0, 7);
+      const day = iso.slice(0, 10);
+      monthCounts.set(month, (monthCounts.get(month) || 0) + 1);
+      dayCounts.set(day, (dayCounts.get(day) || 0) + 1);
+    }
+    return {
+      monthly: Array.from(monthCounts.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([month, count]) => ({ month, count })),
+      daily: Array.from(dayCounts.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([day, count]) => ({ day, count })),
+    };
+  }, [hasDateFilter, trends, dateFilteredReports]);
+
+  const activeVendorData = useMemo(() => {
+    if (!hasDateFilter) return vendorData;
+    return (detailedData?.entityBreakdown || []).filter((e) => e.party === 'VENDOR').map((e) => ({ vendor: e.name, defects: e.defects, cost: e.totalCost }));
+  }, [hasDateFilter, vendorData, detailedData]);
+
+  const activeOperatorData = useMemo(() => {
+    if (!hasDateFilter) return operatorData;
+    return (detailedData?.entityBreakdown || []).filter((e) => e.party === 'OPERATOR').map((e) => ({ operator: e.name, defects: e.defects, cost: e.totalCost }));
+  }, [hasDateFilter, operatorData, detailedData]);
+
+  const activeMaterialData = useMemo(() => {
+    if (!hasDateFilter) return materialData;
+    return (detailedData?.entityBreakdown || []).filter((e) => e.party === 'MATERIAL').map((e) => ({ material: e.name, defects: e.defects, cost: e.totalCost }));
+  }, [hasDateFilter, materialData, detailedData]);
+
+  const activeDatePreset = useMemo(() => {
+    if (!startDate && !endDate) return 'all';
+    const now = new Date();
+    const today = toIsoDate(now);
+    if (endDate !== today) return 'custom';
+    const thisMonthStart = toIsoDate(new Date(now.getFullYear(), now.getMonth(), 1));
+    if (startDate === thisMonthStart) return 'this_month';
+    const last30 = new Date(now);
+    last30.setDate(now.getDate() - 29);
+    if (startDate === toIsoDate(last30)) return 'last_30';
+    const last90 = new Date(now);
+    last90.setDate(now.getDate() - 89);
+    if (startDate === toIsoDate(last90)) return 'last_90';
+    const thisYearStart = toIsoDate(new Date(now.getFullYear(), 0, 1));
+    if (startDate === thisYearStart) return 'this_year';
+    return 'custom';
+  }, [startDate, endDate]);
 
   const tableFilters = useMemo(() => ({
     search: searchQuery,
@@ -282,9 +395,9 @@ export default function EnterpriseAnalytics() {
                       fontSize: '11px',
                       fontWeight: 600,
                       borderRadius: '6px',
-                      border: `1px solid ${preset.id === 'all' && !startDate && !endDate ? '#3b82f6' : 'rgba(255,255,255,0.1)'}`,
-                      backgroundColor: preset.id === 'all' && !startDate && !endDate ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.04)',
-                      color: preset.id === 'all' && !startDate && !endDate ? '#93c5fd' : '#d1d5db',
+                      border: `1px solid ${activeDatePreset === preset.id ? '#3b82f6' : 'rgba(255,255,255,0.1)'}`,
+                      backgroundColor: activeDatePreset === preset.id ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.04)',
+                      color: activeDatePreset === preset.id ? '#93c5fd' : '#d1d5db',
                       cursor: 'pointer',
                     }}
                   >
@@ -367,11 +480,11 @@ export default function EnterpriseAnalytics() {
                 {/* Top KPI Row */}
                 <div className="col-span-12" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '8px' }}>
                   <EnterpriseKpiCard
-                    title="Total Defects" value={kpis?.totalReports} desc={`${kpis?.openReports} Open / ${kpis?.closedReports} Closed`}
+                    title="Total Defects" value={activeKpis?.totalReports} desc={`${activeKpis?.openReports} Open / ${activeKpis?.closedReports} Closed`}
                     icon={FiActivity} color="#3b82f6" delay={0} onClick={() => navigate('/reports')}
                   />
                   <EnterpriseKpiCard
-                    title="Financial Impact" value={formatCurrency(kpis?.totalCost)} desc={`Rework Loss: ${formatCurrency(kpis?.totalLoss)}`}
+                    title="Financial Impact" value={formatCurrency(activeKpis?.totalCost)} desc={`Rework Loss: ${formatCurrency(activeKpis?.totalLoss)}`}
                     icon={FiDollarSign} color="#f43f5e" delay={100}
                   />
                   <EnterpriseKpiCard
@@ -379,27 +492,27 @@ export default function EnterpriseAnalytics() {
                     icon={FiClock} color="#10b981" trend={parseFloat(slaData?.averageResolutionDays) > 5 ? 'down' : 'up'} trendValue={parseFloat(slaData?.averageResolutionDays) > 5 ? 'Warning' : 'Good'} delay={200}
                   />
                   <EnterpriseKpiCard
-                    title="Vendor Attributed" value={kpis?.vendorCases} desc="Cases caused by external vendors"
+                    title="Vendor Attributed" value={activeKpis?.vendorCases} desc="Cases caused by external vendors"
                     icon={FiAlertTriangle} color="#8b5cf6" delay={300}
                   />
                 </div>
 
                 {/* Main Charts Row */}
                 <div className="col-span-8" style={{ height: '360px' }}>
-                  <TrendChartWidget title="Defect Volume Trend" data={trends} color="#3b82f6" delay={400} />
+                  <TrendChartWidget title="Defect Volume Trend" data={activeTrends} color="#3b82f6" delay={400} />
                 </div>
 
                 <div className="col-span-4" style={{ height: '360px' }}>
-                  <ReportStatusWidget kpis={kpis} delay={400} />
+                  <ReportStatusWidget kpis={activeKpis} delay={400} />
                 </div>
 
                 {/* Intelligence Row */}
                 <div className="col-span-4" style={{ height: '380px' }}>
-                  <WorkflowAnalyticsWidget kpis={kpis} delay={500} />
+                  <WorkflowAnalyticsWidget kpis={activeKpis} delay={500} />
                 </div>
 
                 <div className="col-span-4" style={{ height: '380px' }}>
-                  <IntelligenceGridWidget vendorData={vendorData} operatorData={operatorData} materialData={materialData} delay={600} />
+                  <IntelligenceGridWidget vendorData={activeVendorData} operatorData={activeOperatorData} materialData={activeMaterialData} delay={600} />
                 </div>
 
                 <div className="col-span-4" style={{ height: '380px', display: 'flex', flexDirection: 'column', gap: '24px' }}>

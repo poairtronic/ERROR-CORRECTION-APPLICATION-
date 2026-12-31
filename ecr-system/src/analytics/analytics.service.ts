@@ -387,11 +387,11 @@ export class AnalyticsService {
       const errorTypeQb = applyDateRange(
         this.reportsRepo.createQueryBuilder('r')
           .leftJoin(InspectionDetail, 'i', 'i.reportId = r.id')
-          .select("COALESCE(NULLIF(TRIM(r.\"errorTypeName\"), ''), NULLIF(TRIM(i.\"errorType\"), ''), 'Unspecified')", 'errorType')
+          .select("UPPER(COALESCE(NULLIF(TRIM(r.\"errorTypeName\"), ''), NULLIF(TRIM(i.\"errorType\"), ''), 'UNSPECIFIED'))", 'errorType')
           .addSelect('COUNT(r.id)', 'defects')
           .addSelect('SUM(COALESCE(i."costEstimate", 0))', 'totalCost')
           .where('1=1')
-          .groupBy("COALESCE(NULLIF(TRIM(r.\"errorTypeName\"), ''), NULLIF(TRIM(i.\"errorType\"), ''), 'Unspecified')")
+          .groupBy("UPPER(COALESCE(NULLIF(TRIM(r.\"errorTypeName\"), ''), NULLIF(TRIM(i.\"errorType\"), ''), 'UNSPECIFIED'))")
           .orderBy('defects', 'DESC')
           .limit(12),
       );

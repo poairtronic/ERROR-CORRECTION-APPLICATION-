@@ -173,7 +173,7 @@ export function MonthlyAnalysisView({ detailed, reports = [], vendors = [], oper
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
                   <XAxis dataKey="label" stroke="#6b7280" tick={{ fill: '#9ca3af', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <YAxis stroke="#6b7280" tick={{ fill: '#9ca3af', fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
-                  <Tooltip content={<ChartTooltip />} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(255, 255, 255, 0.06)' }} />
                   <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
                   <Bar dataKey="VENDOR" name="Vendor" stackId="a" fill="#8b5cf6" radius={[0, 0, 0, 0]} />
                   <Bar dataKey="OPERATOR" name="Operator" stackId="a" fill="#3b82f6" />
@@ -185,7 +185,7 @@ export function MonthlyAnalysisView({ detailed, reports = [], vendors = [], oper
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
                   <XAxis dataKey="label" stroke="#6b7280" tick={{ fill: '#9ca3af', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <YAxis stroke="#6b7280" tick={{ fill: '#9ca3af', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${Math.round(v / 1000)}k`} />
-                  <Tooltip content={<ChartTooltip isCurrency />} />
+                  <Tooltip content={<ChartTooltip isCurrency />} cursor={{ fill: 'rgba(255, 255, 255, 0.06)' }} />
                   <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
                   <Bar dataKey="totalCost" name="Total Cost" fill="#f43f5e" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="totalLoss" name="Rework Loss" fill="#f59e0b" radius={[4, 4, 0, 0]} />
@@ -436,26 +436,26 @@ export function ResponsibilityBreakdownView({ detailed, onFilterParty }) {
 
       {/* Charts Row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '24px' }}>
-        <div className="glass-card" style={{ padding: '24px', height: '340px', display: 'flex', flexDirection: 'column' }}>
+        <div className="glass-card" style={{ padding: '24px', height: '360px', display: 'flex', flexDirection: 'column' }}>
           <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#e5e7eb', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <FiUsers style={{ color: '#8b5cf6' }} /> Defect Share by Responsible Party
           </h3>
           <div style={{ flex: 1, minHeight: 0 }}>
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={responsibilityData} dataKey="count" nameKey="label" cx="50%" cy="50%" innerRadius={60} outerRadius={96} paddingAngle={2}>
+                <Pie data={responsibilityData} dataKey="count" nameKey="label" cx="50%" cy="46%" innerRadius={52} outerRadius={84} paddingAngle={2} stroke="rgba(13,15,18,0.8)" strokeWidth={2}>
                   {responsibilityData.map((entry, idx) => (
                     <Cell key={idx} fill={entry.color} />
                   ))}
                 </Pie>
                 <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
               </PieChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="glass-card" style={{ padding: '24px', height: '340px', display: 'flex', flexDirection: 'column' }}>
+        <div className="glass-card" style={{ padding: '24px', height: '360px', display: 'flex', flexDirection: 'column' }}>
           <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#e5e7eb', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <FiBarChart2 style={{ color: '#f43f5e' }} /> Financial Cost by Responsible Party
           </h3>
@@ -465,7 +465,7 @@ export function ResponsibilityBreakdownView({ detailed, onFilterParty }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" horizontal={false} />
                 <XAxis type="number" stroke="#6b7280" tick={{ fill: '#9ca3af', fontSize: 11 }} tickFormatter={(v) => `₹${Math.round(v / 1000)}k`} axisLine={false} tickLine={false} />
                 <YAxis type="category" dataKey="label" stroke="#6b7280" tick={{ fill: '#d1d5db', fontSize: 11 }} width={95} axisLine={false} tickLine={false} />
-                <Tooltip content={<ChartTooltip isCurrency />} />
+                <Tooltip content={<ChartTooltip isCurrency />} cursor={{ fill: 'rgba(255, 255, 255, 0.06)' }} />
                 <Bar dataKey="totalCost" name="Total Cost" radius={[0, 4, 4, 0]}>
                   {responsibilityData.map((entry, idx) => (
                     <Cell key={idx} fill={entry.color} />
@@ -629,7 +629,7 @@ export function DefectPatternsView({ detailed }) {
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" horizontal={false} />
               <XAxis type="number" stroke="#6b7280" tick={{ fill: '#9ca3af', fontSize: 11 }} allowDecimals={false} axisLine={false} tickLine={false} />
               <YAxis type="category" dataKey="name" stroke="#6b7280" tick={{ fill: '#d1d5db', fontSize: 10 }} width={125} axisLine={false} tickLine={false} />
-              <Tooltip content={<ChartTooltip />} />
+              <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(255, 255, 255, 0.06)' }} />
               <Bar dataKey="defects" name="Defects" fill={color} radius={[0, 4, 4, 0]} />
             </BarChart>
           </ResponsiveContainer>
